@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Identity package that adds 7Rar to the Windows 11 context menu.
+  It contains no program files: they stay in the installation folder ("external location").
+
+  The package is unsigned, so Windows accepts it only from an administrator and only with
+  this OID in Publisher. If you sign it with your own certificate: set Publisher to the
+  subject of the certificate, update FORK_MENU_PACKAGE_FAMILY in C/7zVersion.h, and remove
+  the "-AllowUnsigned" switch from C/Util/Setup/Setup.c.
+
+  Keep Version in step with C/7zVersion.h.
+-->
+<Package
+    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+    xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+    xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+    xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+    xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+    xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+    xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+    xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+    IgnorableNamespaces="uap uap10 rescap desktop4 desktop5 desktop6 com">
+  <Identity Name="7Rar.ContextMenu" ProcessorArchitecture="x64" Version="1.0.0.0"
+      Publisher="CN=7Rar, OID.2.25.311729368913984317654407730594956997722=1" />
+  <Properties>
+    <DisplayName>7Rar context menu</DisplayName>
+    <PublisherDisplayName>7Rar contributors</PublisherDisplayName>
+    <Logo>Logo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+    <!-- programs started from the menu must use the same settings as other instances -->
+    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+  </Properties>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+  <Applications>
+    <Application Id="App" Executable="7Rar.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements AppListEntry="none" DisplayName="7Rar" Description="7Rar context menu"
+          BackgroundColor="transparent" Square150x150Logo="Logo.png" Square44x44Logo="Logo.png" />
+      <Extensions>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="7Rar context menu">
+              <com:Class Id="E1F3B0C2-7A52-4D1B-9C55-37A2526172A1" Path="7RarShell.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type="*">
+              <desktop5:Verb Id="SevenRar" Clsid="E1F3B0C2-7A52-4D1B-9C55-37A2526172A1" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type="Directory">
+              <desktop5:Verb Id="SevenRar" Clsid="E1F3B0C2-7A52-4D1B-9C55-37A2526172A1" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

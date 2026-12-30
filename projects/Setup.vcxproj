@@ -18,8 +18,12 @@
     <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
   </ImportGroup>
   <PropertyGroup>
-    <TargetName>7Rar-Setup-x64</TargetName>
+    <!-- the target Pack makes 7Rar-Setup-x64.exe from it -->
+    <OutDir>$(IntDir)</OutDir>
+    <TargetName>SetupStub</TargetName>
     <TargetExt>.exe</TargetExt>
+    <!-- Visual Studio must run Pack also after changes only in other projects -->
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -30,28 +34,74 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\C\7zAlloc.c" />
-    <ClCompile Include="..\C\7zArcIn.c" />
-    <ClCompile Include="..\C\7zBuf.c" />
-    <ClCompile Include="..\C\7zFile.c" />
-    <ClCompile Include="..\C\7zDec.c" />
-    <ClCompile Include="..\C\7zStream.c" />
-    <ClCompile Include="..\C\Bcj2.c" />
-    <ClCompile Include="..\C\Bra.c" />
-    <ClCompile Include="..\C\CpuArch.c" />
-    <ClCompile Include="..\C\DllSecur.c" />
-    <ClCompile Include="..\C\LzmaDec.c" />
-    <ClCompile Include="..\C\7zCrc.c" />
-    <ClCompile Include="..\C\Util\Setup\Setup.c" />
+    <ClCompile Include="..\src\Engine\C\7zAlloc.c" />
+    <ClCompile Include="..\src\Engine\C\7zArcIn.c" />
+    <ClCompile Include="..\src\Engine\C\7zBuf.c" />
+    <ClCompile Include="..\src\Engine\C\7zFile.c" />
+    <ClCompile Include="..\src\Engine\C\7zDec.c" />
+    <ClCompile Include="..\src\Engine\C\7zStream.c" />
+    <ClCompile Include="..\src\Engine\C\Bcj2.c" />
+    <ClCompile Include="..\src\Engine\C\Bra.c" />
+    <ClCompile Include="..\src\Engine\C\CpuArch.c" />
+    <ClCompile Include="..\src\Engine\C\DllSecur.c" />
+    <ClCompile Include="..\src\Engine\C\LzmaDec.c" />
+    <ClCompile Include="..\src\Engine\C\7zCrc.c" />
+    <ClCompile Include="..\src\Installer\Setup\Setup.c" />
   </ItemGroup>
   <ItemGroup>
-    <MASM Include="..\Asm\x86\7zCrcOpt.asm" />
+    <MASM Include="..\src\Engine\Asm\x86\7zCrcOpt.asm" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\C\Util\Setup\resource.rc" />
+    <ResourceCompile Include="..\src\Installer\Setup\resource.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\src\Installer\Pack.ps1" />
+    <None Include="..\src\Installer\Package\AppxManifest.xml" />
+  </ItemGroup>
+  <ItemGroup Label="Headers">
+    <ClInclude Include="..\src\Engine\C\7z.h" />
+    <ClInclude Include="..\src\Engine\C\7zAlloc.h" />
+    <ClInclude Include="..\src\Engine\C\7zBuf.h" />
+    <ClInclude Include="..\src\Engine\C\7zCrc.h" />
+    <ClInclude Include="..\src\Engine\C\7zFile.h" />
+    <ClInclude Include="..\src\Engine\C\7zTypes.h" />
+    <ClInclude Include="..\src\Engine\C\7zVersion.h" />
+    <ClInclude Include="..\src\Engine\C\7zWindows.h" />
+    <ClInclude Include="..\src\Engine\C\Bcj2.h" />
+    <ClInclude Include="..\src\Engine\C\Bra.h" />
+    <ClInclude Include="..\src\Engine\C\Compiler.h" />
+    <ClInclude Include="..\src\Engine\C\CpuArch.h" />
+    <ClInclude Include="..\src\Engine\C\Delta.h" />
+    <ClInclude Include="..\src\Engine\C\DllSecur.h" />
+    <ClInclude Include="..\src\Engine\C\Lzma2Dec.h" />
+    <ClInclude Include="..\src\Engine\C\LzmaDec.h" />
+    <ClInclude Include="..\src\Engine\C\Ppmd.h" />
+    <ClInclude Include="..\src\Engine\C\Ppmd7.h" />
+    <ClInclude Include="..\src\Engine\C\Precomp.h" />
+    <ClInclude Include="..\src\Engine\C\RotateDefs.h" />
+    <ClInclude Include="..\src\Installer\Common.h" />
+    <ClInclude Include="..\src\Installer\Setup\Precomp.h" />
+    <ClInclude Include="..\src\Installer\Setup\resource.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
     <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
   </ImportGroup>
+  <PropertyGroup>
+    <BinDir>$(MSBuildThisFileDirectory)..\build\$(Configuration)\</BinDir>
+    <SetupFile>$(BinDir)7Rar-Setup-x64.exe</SetupFile>
+  </PropertyGroup>
+  <Target Name="FindPackInputs">
+    <ItemGroup>
+      <PackInput Include="$(BinDir)**\*" Exclude="$(SetupFile);$(BinDir)**\*.pdb" />
+      <PackInput Include="$(TargetPath);..\src\Installer\Package\*;..\src\Installer\Pack.ps1" />
+    </ItemGroup>
+  </Target>
+  <Target Name="Pack" AfterTargets="Build" DependsOnTargets="FindPackInputs" Inputs="@(PackInput)" Outputs="$(SetupFile)">
+    <Message Importance="high" Text="Packing the installer..." />
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;..\src\Installer\Pack.ps1&quot; -Bin &quot;$(BinDir).&quot; -Stub &quot;$(TargetPath)&quot; -Work &quot;$(IntDir).&quot; -Output &quot;$(SetupFile)&quot; -SdkTools &quot;$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64&quot;" />
+  </Target>
+  <Target Name="CleanPack" AfterTargets="Clean">
+    <Delete Files="$(SetupFile)" />
+  </Target>
 </Project>

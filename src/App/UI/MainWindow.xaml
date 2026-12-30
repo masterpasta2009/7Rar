@@ -1,0 +1,37 @@
+<Window
+    x:Class="SevenRar.UI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="7Rar">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+    <Grid x:Name="Root" KeyboardAcceleratorPlacementMode="Hidden" RowDefinitions="Auto,*,Auto">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="T" Modifiers="Control" Invoked="NewTab_Invoked" />
+            <KeyboardAccelerator Key="W" Modifiers="Control" Invoked="CloseTab_Invoked" />
+        </Grid.KeyboardAccelerators>
+        <TabView x:Name="Tabs" VerticalAlignment="Stretch" AddTabButtonClick="Tabs_Add" TabCloseRequested="Tabs_Close" SelectionChanged="Tabs_Changed"
+                 CanDragTabs="False" CanReorderTabs="True" AllowDropTabs="True">
+            <TabView.TabStripFooter>
+                <Grid x:Name="DragArea" MinWidth="188" Background="Transparent" />
+            </TabView.TabStripFooter>
+        </TabView>
+        <NavigationView x:Name="Nav" Grid.Row="1" IsBackButtonVisible="Collapsed" IsSettingsVisible="True" OpenPaneLength="200" SelectionFollowsFocus="Disabled"
+                        CompactModeThresholdWidth="560" ExpandedModeThresholdWidth="900" ItemInvoked="Nav_Invoked" AutomationProperties.Name="Navigation">
+            <NavigationView.Resources>
+                <!-- each page has its own background -->
+                <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+                <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent" />
+            </NavigationView.Resources>
+            <Grid x:Name="Host" />
+        </NavigationView>
+        <Button x:Name="TaskButton" Grid.Row="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="TaskButton_Click" Visibility="Collapsed"
+                Style="{StaticResource HeaderButtonStyle}" Padding="16,6" AutomationProperties.Name="Show tasks">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                <TextBlock x:Name="TaskText" />
+                <ProgressBar x:Name="TaskProgress" Grid.Column="1" VerticalAlignment="Center" />
+            </Grid>
+        </Button>
+    </Grid>
+</Window>

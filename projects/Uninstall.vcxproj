@@ -20,17 +20,27 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <PreprocessorDefinitions>%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>Z7_WIN32_WINNT_MIN=0x0A00;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\C\Util\Uninstall\Uninstall.c" />
+    <ClCompile Include="..\src\Installer\Uninstall\Uninstall.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\C\Util\Uninstall\resource.rc" />
+    <ResourceCompile Include="..\src\Installer\Uninstall\resource.rc" />
+  </ItemGroup>
+  <ItemGroup Label="Headers">
+    <ClInclude Include="..\src\Engine\C\7zTypes.h" />
+    <ClInclude Include="..\src\Engine\C\7zVersion.h" />
+    <ClInclude Include="..\src\Engine\C\7zWindows.h" />
+    <ClInclude Include="..\src\Engine\C\Compiler.h" />
+    <ClInclude Include="..\src\Engine\C\Precomp.h" />
+    <ClInclude Include="..\src\Installer\Common.h" />
+    <ClInclude Include="..\src\Installer\Uninstall\Precomp.h" />
+    <ClInclude Include="..\src\Installer\Uninstall\resource.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

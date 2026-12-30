@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Asm"><UniqueIdentifier>{a910cb4b-d65b-580d-83e2-6f128e7a88e6}</UniqueIdentifier></Filter>
+    <Filter Include="C"><UniqueIdentifier>{29bf76ae-3968-51ee-9f50-ae52755823f9}</UniqueIdentifier></Filter>
+    <Filter Include="Setup"><UniqueIdentifier>{4fb90ae8-ae89-5e9c-9f60-b40d37311f0d}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\src\Engine\C\7zAlloc.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Engine\C\7zArcIn.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Engine\C\7zBuf.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Engine\C\7zFile.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Engine\C\7zDec.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Engine\C\7zStream.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Engine\C\Bcj2.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Engine\C\Bra.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Engine\C\CpuArch.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Engine\C\DllSecur.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Engine\C\LzmaDec.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Engine\C\7zCrc.c"><Filter>C</Filter></ClCompile>
+    <ClCompile Include="..\src\Installer\Setup\Setup.c"><Filter>Setup</Filter></ClCompile>
+    <MASM Include="..\src\Engine\Asm\x86\7zCrcOpt.asm"><Filter>Asm</Filter></MASM>
+    <ResourceCompile Include="..\src\Installer\Setup\resource.rc"><Filter>Setup</Filter></ResourceCompile>
+    <ClInclude Include="..\src\Engine\C\7z.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\7zAlloc.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\7zBuf.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\7zCrc.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\7zFile.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\7zTypes.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\7zVersion.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\7zWindows.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\Bcj2.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\Bra.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\Compiler.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\CpuArch.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\Delta.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\DllSecur.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\Lzma2Dec.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\LzmaDec.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\Ppmd.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\Ppmd7.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\Precomp.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\RotateDefs.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Installer\Common.h" />
+    <ClInclude Include="..\src\Installer\Setup\Precomp.h"><Filter>Setup</Filter></ClInclude>
+    <ClInclude Include="..\src\Installer\Setup\resource.h"><Filter>Setup</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\src\Installer\Pack.ps1">
+      <Filter>Package</Filter>
+    </None>
+    <None Include="..\src\Installer\Package\AppxManifest.xml">
+      <Filter>Package</Filter>
+    </None>
+    <Filter Include="Package" />
+  </ItemGroup>
+</Project>

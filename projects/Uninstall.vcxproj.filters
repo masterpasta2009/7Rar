@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="C"><UniqueIdentifier>{29bf76ae-3968-51ee-9f50-ae52755823f9}</UniqueIdentifier></Filter>
+    <Filter Include="Uninstall"><UniqueIdentifier>{c79bc196-5d18-5a08-a875-00bedd497372}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\src\Installer\Uninstall\Uninstall.c"><Filter>Uninstall</Filter></ClCompile>
+    <ResourceCompile Include="..\src\Installer\Uninstall\resource.rc"><Filter>Uninstall</Filter></ResourceCompile>
+    <ClInclude Include="..\src\Engine\C\7zTypes.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\7zVersion.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\7zWindows.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\Compiler.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Engine\C\Precomp.h"><Filter>C</Filter></ClInclude>
+    <ClInclude Include="..\src\Installer\Common.h" />
+    <ClInclude Include="..\src\Installer\Uninstall\Precomp.h"><Filter>Uninstall</Filter></ClInclude>
+    <ClInclude Include="..\src\Installer\Uninstall\resource.h"><Filter>Uninstall</Filter></ClInclude>
+  </ItemGroup>
+</Project>

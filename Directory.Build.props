@@ -1,0 +1,6 @@
+<Project>
+  <!-- C# projects: all output goes to the build folder. C++ projects use projects\Common.props -->
+  <PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)build\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>
