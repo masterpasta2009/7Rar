@@ -2,8 +2,6 @@
 
 A file archiver for Windows, based on [7-Zip](https://www.7-zip.org/) 26.07 by Igor Pavlov, with a WinUI 3 interface, a Windows 11 context menu and recovery data.
 
-![An archive in 7Rar](docs/images/archive.png)
-
 7Rar is an independent fork. It is not made or supported by the author of 7-Zip, and it is not related to WinRAR or RARLAB. It can open and extract RAR archives, but it cannot create them.
 
 ## Features
@@ -18,7 +16,6 @@ A file archiver for Windows, based on [7-Zip](https://www.7-zip.org/) 26.07 by I
 - **Security settings:** temporary files are deleted, "downloaded from the Internet" marks are passed to extracted files, and dangerous file types can be blocked.
 - **GPU compression** for ZIP (Direct3D 11).
 
-![Settings](docs/images/settings.png)
 
 ## Install
 
