@@ -1,0 +1,9 @@
+; 7-zip.def
+
+LIBRARY "7RarShell"
+
+EXPORTS
+  DllCanUnloadNow PRIVATE
+  DllGetClassObject PRIVATE
+  DllRegisterServer PRIVATE
+  DllUnregisterServer PRIVATE

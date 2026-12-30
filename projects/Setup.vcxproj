@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{4FB90AE8-AE89-5E9C-9F60-B40D37311F0D}</ProjectGuid>
+    <RootNamespace>Setup</RootNamespace>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+  </PropertyGroup>
+  <Import Project="Common.props" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
+  </ImportGroup>
+  <PropertyGroup>
+    <TargetName>7Rar-Setup-x64</TargetName>
+    <TargetExt>.exe</TargetExt>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>Z7_LZMA_SIZE_OPT;Z7_NO_METHOD_LZMA2;Z7_NO_METHODS_FILTERS;Z7_USE_NATIVE_BRANCH_FILTER;Z7_EXTRACT_ONLY;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="..\C\7zAlloc.c" />
+    <ClCompile Include="..\C\7zArcIn.c" />
+    <ClCompile Include="..\C\7zBuf.c" />
+    <ClCompile Include="..\C\7zFile.c" />
+    <ClCompile Include="..\C\7zDec.c" />
+    <ClCompile Include="..\C\7zStream.c" />
+    <ClCompile Include="..\C\Bcj2.c" />
+    <ClCompile Include="..\C\Bra.c" />
+    <ClCompile Include="..\C\CpuArch.c" />
+    <ClCompile Include="..\C\DllSecur.c" />
+    <ClCompile Include="..\C\LzmaDec.c" />
+    <ClCompile Include="..\C\7zCrc.c" />
+    <ClCompile Include="..\C\Util\Setup\Setup.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <MASM Include="..\Asm\x86\7zCrcOpt.asm" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="..\C\Util\Setup\resource.rc" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
+  </ImportGroup>
+</Project>
