@@ -80,7 +80,12 @@ public sealed class Job(string title, Func<Job, Task> work) : INotifyPropertyCha
     public void AddLog(string text)
     {
         lock (_lock)
+        {
+            const int maxLines = 2000;
+            if (_log.Count >= maxLines)
+                _log.RemoveRange(0, _log.Count - maxLines + 1);
             _log.Add(text);
+        }
         Changed();
     }
 

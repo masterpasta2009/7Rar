@@ -14,6 +14,64 @@ public static partial class Native
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial int MessageBoxW(IntPtr hwnd, string text, string caption, uint type);
 
+    // ---- window AppUserModelID
+
+    [StructLayout(LayoutKind.Sequential)] struct PropertyKey { public Guid Format; public uint Id; }
+    [StructLayout(LayoutKind.Sequential)] struct PropVariant { public ushort Type; public ushort R1, R2, R3; public IntPtr Data; public IntPtr Data2; }
+
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore
+    {
+        void GetCount(out uint count);
+        void GetAt(uint index, out PropertyKey key);
+        void GetValue(ref PropertyKey key, out PropVariant value);
+        void SetValue(ref PropertyKey key, ref PropVariant value);
+        void Commit();
+    }
+
+    [DllImport("shell32.dll", PreserveSig = false)]
+    static extern void SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, out IPropertyStore store);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial int GetCurrentPackageFullName(ref uint length, IntPtr name);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial IntPtr GetCurrentProcess();
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetProcessWorkingSetSize(IntPtr process, IntPtr min, IntPtr max);
+
+    /// <summary>Returns resident memory to Windows while 7Rar is idle. The pages are loaded again when needed.</summary>
+    public static void TrimWorkingSet()
+    {
+        try { _ = SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1)); }
+        catch (DllNotFoundException) { }
+    }
+
+    /// <summary>Windows 11 menu starts the program inside its context-menu package. Such a process has the package's
+    /// AppUserModelID, and the taskbar shows the package's logo (a grey placeholder) instead of the icon of the window.</summary>
+    public static bool HasPackageIdentity
+    {
+        get { uint length = 0; return GetCurrentPackageFullName(ref length, IntPtr.Zero) != 15700; } // APPMODEL_ERROR_NO_PACKAGE
+    }
+
+    public static void SetWindowAppId(IntPtr hwnd, string appId)
+    {
+        var iid = typeof(IPropertyStore).GUID;
+        SHGetPropertyStoreForWindow(hwnd, ref iid, out var store);
+        var key = new PropertyKey { Format = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 5 };
+        var text = Marshal.StringToCoTaskMemUni(appId);
+        try
+        {
+            var value = new PropVariant { Type = 31, Data = text }; // VT_LPWSTR
+            store.SetValue(ref key, ref value);
+            store.Commit();
+        }
+        finally { Marshal.FreeCoTaskMem(text); }
+        Marshal.FinalReleaseComObject(store);
+    }
+
     [LibraryImport("ntdll.dll")] private static partial int NtSuspendProcess(IntPtr process);
     [LibraryImport("ntdll.dll")] private static partial int NtResumeProcess(IntPtr process);
 

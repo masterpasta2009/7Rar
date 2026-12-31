@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Shell(powershell -NoProfile -Command \"Get-Content src\\Engine\\CPP\\7zip\\UI\\Explorer\\ContextMenu.cpp | Select-Object -Skip 240 -First 330\")"
+    ],
+    "deny": [],
+    "defaultMode": "default"
+  }
+}

@@ -191,6 +191,8 @@ public static partial class Ui
         var key = isDrive ? name : isDir ? "folder" : Path.GetExtension(name);
         if (s_types.TryGetValue(key, out var res))
             return res;
+        if (s_types.Count >= 256)
+            s_types.Clear();
         const uint icon = 0x100, typeName = 0x400, useAttributes = 0x10;
         var info = new FileInfoW();
         SHGetFileInfoW(isDrive ? name : isDir ? "folder" : "x" + key, isDir ? 0x10u : 0x80u, ref info, Marshal.SizeOf<FileInfoW>(), icon | typeName | (isDrive ? 0 : useAttributes));

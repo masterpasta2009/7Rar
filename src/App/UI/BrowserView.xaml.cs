@@ -18,12 +18,13 @@ public sealed partial class BrowserView : UserControl
 {
     sealed record OpenedFile(OpenedArchive Archive, Item Item, string File, string TempFolder) { public DateTime Time; public long Size; }
 
+    const int MaxHistory = 20;
     readonly List<Location> _history = [];
     readonly List<OpenedFile> _opened = [];
     readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _timer;
     FileSystemWatcher? _watcher;
     int _index = -1, _sort;
-    bool _descending, _dragging, _checking;
+    bool _descending, _dragging, _checking, _suspended;
     OpenedArchive? _shown;
     CancellationTokenSource _loading = new();
     List<Item> _items = [];
@@ -46,6 +47,27 @@ public sealed partial class BrowserView : UserControl
     public bool IsArchive => Loc?.Archive != null;
 
     Location? Loc => _index >= 0 ? _history[_index] : null;
+
+    public void SuspendView()
+    {
+        _suspended = true;
+        if (_watcher != null)
+            _watcher.EnableRaisingEvents = false;
+        List.ItemsSource = null;
+        Tree.RootNodes.Clear();
+        _shown = null;
+    }
+
+    public void ResumeView()
+    {
+        _suspended = false;
+        if (Loc is not { } loc)
+            return;
+        if (_watcher != null)
+            _watcher.EnableRaisingEvents = true;
+        UpdateArchive(loc);
+        Fill(false);
+    }
 
     /// <summary>The folder on disk for new files.</summary>
     public string FolderPath => Loc switch
@@ -70,6 +92,16 @@ public sealed partial class BrowserView : UserControl
     {
         _loading.Cancel();
         _watcher?.Dispose();
+        _watcher = null;
+        _suspended = true;
+        _history.Clear();
+        _opened.Clear();
+        _items = [];
+        _shown = null;
+        List.ItemsSource = null;
+        Tree.RootNodes.Clear();
+        TitleChanged = null;
+        OpenInNewTab = null;
     }
 
     // ---- navigation
@@ -174,8 +206,21 @@ public sealed partial class BrowserView : UserControl
         _history.RemoveRange(_index + 1, _history.Count - _index - 1);
         _history.Add(to);
         _index++;
+        TrimHistory();
         SearchBox.Text = "";
         await ShowAsync(false, keepMessage);
+    }
+
+    void TrimHistory()
+    {
+        if (_history.Count > MaxHistory)
+        {
+            var drop = _history.Count - MaxHistory;
+            _history.RemoveRange(0, drop);
+            _index -= drop;
+        }
+        var live = _history.Select(l => l.Archive).OfType<OpenedArchive>().ToHashSet();
+        _opened.RemoveAll(o => !live.Contains(o.Archive));
     }
 
     async Task MoveHistoryAsync(int delta)
@@ -211,6 +256,8 @@ public sealed partial class BrowserView : UserControl
         if (loc != Loc)
             return;
         _items = items;
+        if (_suspended)
+            return;
         if (loc.Archive?.Listing.Warnings is { Count: > 0 } w && !keepSelection)
             ShowMessage("There are errors in this archive. \"Repair\" can help.\n" + string.Join('\n', w.Take(5)), InfoBarSeverity.Warning);
         Fill(keepSelection);
@@ -268,19 +315,18 @@ public sealed partial class BrowserView : UserControl
     void ShowSummary(OpenedArchive a, int recovery)
     {
         var l = a.Listing;
-        long size = l.Entries.Sum(e => e.Size ?? 0), packed = l.Entries.Sum(e => e.Packed ?? 0);
-        var files = l.Entries.Count(e => !e.IsDir);
+        var files = a.FileCount;
         CardTitle.Text = Path.GetFileName(a.DisplayPath);
         CardText.Text = string.Join("  \u2022  ", new[]
         {
-            l.Type.ToUpperInvariant(), files == 1 ? "1 file" : $"{files:N0} files", Ui.SizeText(size), l.Properties.GetValueOrDefault("Method", ""),
-            l.Properties.GetValueOrDefault("Solid") == "+" ? "Solid" : "", l.IsEncrypted || a.HeadersEncrypted ? "Encrypted" : "",
+            l.Type.ToUpperInvariant(), files == 1 ? "1 file" : $"{files:N0} files", Ui.SizeText(a.TotalSize), l.Properties.GetValueOrDefault("Method", ""),
+            l.Properties.GetValueOrDefault("Solid") == "+" ? "Solid" : "", a.IsEncrypted || a.HeadersEncrypted ? "Encrypted" : "",
             recovery > 0 ? $"Recovery record {recovery}%" : "", l.Warnings.Count > 0 ? "Damaged" : "", l.CanModify && !a.IsNested ? "" : "Read-only",
         }.Where(s => s.Length > 0));
-        var ratio = size > 0 ? packed * 100.0 / size : 100;
-        PackedInfo.Text = packed > 0 ? $"{Ui.SizeText(packed)} packed, {ratio:0}% of original" : "";
+        var ratio = a.TotalSize > 0 ? a.TotalPacked * 100.0 / a.TotalSize : 100;
+        PackedInfo.Text = a.TotalPacked > 0 ? $"{Ui.SizeText(a.TotalPacked)} packed, {ratio:0}% of original" : "";
         RatioBar.Value = Math.Min(100, ratio);
-        RatioBar.Visibility = packed > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RatioBar.Visibility = a.TotalPacked > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     sealed record FolderNode(string Name, string Path) { public override string ToString() => Name; }
@@ -338,7 +384,7 @@ public sealed partial class BrowserView : UserControl
             _watcher.Deleted += Changed;
             _watcher.Changed += Changed;
             _watcher.Renamed += (s, e) => Changed(s, e);
-            _watcher.EnableRaisingEvents = true;
+            _watcher.EnableRaisingEvents = !_suspended;
         }
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { } // some network folders: F5 still works
     }
@@ -502,6 +548,10 @@ public sealed partial class BrowserView : UserControl
                 for (var i = 0; i < _history.Count; i++)
                     if (_history[i].Archive == a)
                         _history[i] = new(next.HasFolder(_history[i].Path) ? _history[i].Path : "", next);
+                for (var i = 0; i < _opened.Count; i++)
+                    if (_opened[i].Archive == a)
+                        _opened[i] = _opened[i] with { Archive = next };
+                TrimHistory();
                 await ShowAsync(true);
             });
         else
@@ -604,7 +654,7 @@ public sealed partial class BrowserView : UserControl
 
     async Task<(bool Ok, string? Password)> PasswordAsync(OpenedArchive a)
     {
-        if (a.Listing.Password == null && a.Listing.IsEncrypted)
+        if (a.Listing.Password == null && a.IsEncrypted)
         {
             var (ok, password) = await Dialogs.GetPasswordAsync(XamlRoot, a.Listing.ArchivePath);
             if (!ok)
@@ -789,8 +839,8 @@ public sealed partial class BrowserView : UserControl
             Add("Size", i.Size is { } s ? $"{Ui.SizeText(s)} ({s:N0} bytes)" : null);
             Add("Packed size", i.PackedText);
             Add("Modified", i.Modified?.ToString());
-            Add("Method", i.Entry?.Method);
-            Add("CRC", i.Entry?.Crc);
+            Add("Method", i.Method);
+            Add("CRC", i.Crc);
             if (i.Encrypted)
                 Add("Encrypted", "Yes");
         }
@@ -799,8 +849,8 @@ public sealed partial class BrowserView : UserControl
         {
             foreach (var p in archive.Listing.Properties)
                 Add(p.Key, p.Value);
-            Add("Files", archive.Listing.Entries.Count(x => !x.IsDir).ToString("N0"));
-            Add("Encrypted", archive.Listing.IsEncrypted || archive.HeadersEncrypted ? "Yes" : "No");
+            Add("Files", archive.FileCount.ToString("N0"));
+            Add("Encrypted", archive.IsEncrypted || archive.HeadersEncrypted ? "Yes" : "No");
         }
         if (CurrentArchives() is [var file] && (archive == null || sel.Count != 1))
         {

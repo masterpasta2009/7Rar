@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -20,7 +21,9 @@ public sealed partial class MainWindow : Window
         ("Settings", "\uE713", () => new SettingsPage()),
     ];
 
-    bool _closing, _selecting;
+    bool _closing, _selecting, _trimmed;
+    long _lastInput;
+    DispatcherQueueTimer? _trimTimer;
 
     public MainWindow(IReadOnlyList<string> paths, string type)
     {
@@ -33,10 +36,28 @@ public sealed partial class MainWindow : Window
         App.JobsChanged += UpdateTasks;
         Activated += (_, e) =>
         {
-            if (e.WindowActivationState != WindowActivationState.Deactivated)
-                foreach (var b in Browsers)
-                    b.CheckOpenedFiles();
+            if (e.WindowActivationState == WindowActivationState.Deactivated)
+            {
+                _trimmed = App.TrimMemory();
+                return;
+            }
+            Touch();
+            foreach (var b in Browsers)
+                b.CheckOpenedFiles();
         };
+        Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => Touch()), true);
+        Root.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, _) => Touch()), true);
+        Root.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => Touch()), true);
+        Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => Touch()), true);
+        _trimTimer = Root.DispatcherQueue.CreateTimer();
+        _trimTimer.Interval = TimeSpan.FromSeconds(5);
+        _trimTimer.IsRepeating = true;
+        _trimTimer.Tick += (_, _) =>
+        {
+            if (!_trimmed && Environment.TickCount64 - _lastInput >= 4000)
+                _trimmed = App.TrimMemory();
+        };
+        _trimTimer.Start();
         AppWindow.Closing += async (_, e) =>
         {
             if (_closing || !App.Jobs.Any(j => j.IsActive))
@@ -50,7 +71,11 @@ public sealed partial class MainWindow : Window
             await Task.WhenAll(App.Jobs.Select(j => j.Finished));
             Close();
         };
-        Closed += (_, _) => App.JobsChanged -= UpdateTasks;
+        Closed += (_, _) =>
+        {
+            App.JobsChanged -= UpdateTasks;
+            _trimTimer?.Stop();
+        };
 
         foreach (var p in paths)
             AddBrowser(p, type);
@@ -66,6 +91,12 @@ public sealed partial class MainWindow : Window
             var scale = Root.XamlRoot.RasterizationScale;
             AppWindow.Resize(new SizeInt32((int)(1180 * scale), (int)(740 * scale)));
         };
+    }
+
+    void Touch()
+    {
+        _lastInput = Environment.TickCount64;
+        _trimmed = false;
     }
 
     IEnumerable<BrowserView> Browsers => Tabs.TabItems.Cast<TabViewItem>().Select(t => ((TabPages)t.Tag).Browser).OfType<BrowserView>().ToList();
@@ -106,7 +137,7 @@ public sealed partial class MainWindow : Window
 
     // ---- tabs. TabView shows only the strip, and the page is shown under it, near the navigation pane
 
-    /// <summary>Pages that were opened in one tab. They are kept, so "Browse" returns to the archive after a look at the settings.</summary>
+    /// <summary>Browse and Batch keep their state. Other pages are made again from the settings files when opened.</summary>
     sealed class TabPages
     {
         public readonly Dictionary<string, UserControl> Pages = [];
@@ -114,6 +145,8 @@ public sealed partial class MainWindow : Window
         public string BrowserTitle = "7Rar";
         public BrowserView? Browser => Pages.GetValueOrDefault("Browse") as BrowserView;
     }
+
+    static bool IsKept(string name) => name is "Browse" or "Batch";
 
     TabPages? CurrentTab => (Tabs.SelectedItem as TabViewItem)?.Tag as TabPages;
 
@@ -145,22 +178,37 @@ public sealed partial class MainWindow : Window
         b.Navigate(path, type);
     }
 
+    UserControl GetPage(TabViewItem tab, string name)
+    {
+        var pages = (TabPages)tab.Tag;
+        if (pages.Pages.TryGetValue(name, out var existing))
+            return existing;
+        var tool = s_tools.First(t => t.Name == name);
+        var page = pages.Pages[name] = tool.Create();
+        if (page is StartPage start)
+        {
+            start.OpenTool += n => Show(tab, n);
+            start.OpenArchive += path => Browse(tab, path);
+        }
+        return page;
+    }
+
+    void ReleasePages(TabPages pages, string? keep)
+    {
+        foreach (var name in pages.Pages.Keys.Where(n => !IsKept(n) && n != keep).ToList())
+            pages.Pages.Remove(name);
+    }
+
     void Show(TabViewItem tab, string name, bool select = true)
     {
         var pages = (TabPages)tab.Tag;
         var tool = s_tools.FirstOrDefault(t => t.Name == name);
-        if (!pages.Pages.ContainsKey(name))
-        {
-            var page = pages.Pages[name] = tool.Create();
-            if (page is StartPage start)
-            {
-                start.OpenTool += n => Show(tab, n);
-                start.OpenArchive += path => Browse(tab, path);
-            }
-        }
+        if (name != "Browse")
+            GetPage(tab, name);
+        ReleasePages(pages, name);
         pages.Name = name;
         tab.Header = name == "Browse" ? pages.BrowserTitle : name;
-        tab.IconSource = new FontIconSource { Glyph = name != "Browse" ? tool.Glyph : pages.Browser!.IsArchive ? "\uF012" : "\uE8B7" };
+        tab.IconSource = new FontIconSource { Glyph = name != "Browse" ? tool!.Glyph : pages.Browser!.IsArchive ? "\uF012" : "\uE8B7" };
         if (select)
             Tabs.SelectedItem = tab;
         if (ReferenceEquals(tab, Tabs.SelectedItem))
@@ -171,15 +219,33 @@ public sealed partial class MainWindow : Window
 
     void ShowCurrent()
     {
-        var page = CurrentTab?.Pages.GetValueOrDefault(CurrentTab.Name);
-        if (Host.Children.FirstOrDefault() != page)
+        var tab = Tabs.SelectedItem as TabViewItem;
+        var pages = tab?.Tag as TabPages;
+        foreach (var t in Tabs.TabItems.OfType<TabViewItem>())
+            if (t.Tag is TabPages other && !ReferenceEquals(t, Tabs.SelectedItem))
+                ReleasePages(other, null);
+        UserControl? page = null;
+        if (tab != null && pages != null && pages.Name.Length > 0)
         {
+            if (pages.Name != "Browse")
+                GetPage(tab, pages.Name);
+            ReleasePages(pages, pages.Name);
+            page = pages.Pages.GetValueOrDefault(pages.Name);
+        }
+        var old = Host.Children.FirstOrDefault();
+        if (old != page)
+        {
+            Touch();
+            if (old is BrowserView oldBrowser)
+                oldBrowser.SuspendView();
             Host.Children.Clear();
             if (page != null)
                 Host.Children.Add(page);
+            if (page is BrowserView browser)
+                browser.ResumeView();
         }
-        if (page != null)
-            Title = ((TabViewItem)Tabs.SelectedItem).Header + " - 7Rar";
+        if (page != null && tab != null)
+            Title = tab.Header + " - 7Rar";
         UpdateNavigation();
     }
 
@@ -191,7 +257,9 @@ public sealed partial class MainWindow : Window
 
     void CloseTab(TabViewItem tab)
     {
-        ((TabPages)tab.Tag).Browser?.Close();
+        var pages = (TabPages)tab.Tag;
+        pages.Browser?.Close();
+        pages.Pages.Clear();
         Tabs.TabItems.Remove(tab);
         if (Tabs.TabItems.Count == 0)
             Close();

@@ -1518,7 +1518,9 @@ void CZipExplorerCommand::LoadItems(IShellItemArray *psiItemArray)
   CZipExplorerCommand *crcHandler = NULL;
   CZipExplorerCommand *openHandler = NULL;
 
-  bool useCascadedCrc = true; // false;
+  // Explorer doesn't support submenus inside submenus, so the "CRC SHA" submenu does nothing there.
+  // Its commands are placed directly in the "7Rar" menu after a separator.
+  bool useCascadedCrc = false;
   bool useCascadedOpen = true; // false;
 
   for (unsigned i = 0; i < _commandMap.Size(); i++)

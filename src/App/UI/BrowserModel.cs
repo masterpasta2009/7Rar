@@ -13,7 +13,7 @@ public sealed class Item
     public bool IsDir, Encrypted, InArchive;
     public long? Size, Packed;
     public DateTime? Modified;
-    public ArchiveEntry? Entry;
+    public string Crc = "", Method = "";
 
     (ImageSource? Icon, string Type)? _type;
     (ImageSource? Icon, string Type) FileType => _type ??= Ui.FileType(IsDir && Path.EndsWith(":\\", StringComparison.Ordinal) ? Path : Name, IsDir);
@@ -23,7 +23,7 @@ public sealed class Item
     public string SizeText => Ui.SizeText(Size);
     public string PackedText => Packed > 0 ? Ui.SizeText(Packed) : ""; // it's unknown for the files in solid block
     public string RatioText => Size > 0 && Packed > 0 ? $"{Packed * 100.0 / Size:0}%" : "";
-    public string CrcText => Entry?.Crc ?? "";
+    public string CrcText => Crc;
     /// <summary>These columns are only for archives.</summary>
     public GridLength PackedWidth => Column(InArchive, 80);
     public GridLength RatioWidth => Column(InArchive, 60);
@@ -45,6 +45,10 @@ public sealed class OpenedArchive
     public bool HeadersEncrypted { get; init; }
     public DateTime FileTime { get; }
     public string? OpenType { get; init; }
+    public int FileCount { get; }
+    public long TotalSize { get; }
+    public long TotalPacked { get; }
+    public bool IsEncrypted { get; }
 
     public OpenedArchive(ArchiveListing listing, string displayPath)
     {
@@ -52,22 +56,33 @@ public sealed class OpenedArchive
         DisplayPath = displayPath;
         FileTime = File.GetLastWriteTimeUtc(listing.ArchivePath);
         var dirs = new Dictionary<string, Item>(StringComparer.OrdinalIgnoreCase);
+        int files = 0;
+        long totalSize = 0, totalPacked = 0;
+        var encrypted = false;
         foreach (var e in listing.Entries)
         {
+            files += e.IsDir ? 0 : 1;
+            totalSize += e.Size ?? 0;
+            totalPacked += e.Packed ?? 0;
+            encrypted |= e.Encrypted;
             var path = e.Path.Replace('/', '\\').Trim('\\');
             if (path.Length == 0)
                 continue;
             if (e.IsDir)
             {
                 var d = AddFolder(dirs, path);
-                (d.Modified, d.Entry) = (e.Modified, e);
+                (d.Modified, d.Crc, d.Method) = (e.Modified, e.Crc, e.Method);
                 continue;
             }
             var i = path.LastIndexOf('\\');
             var parent = i < 0 ? "" : path[..i];
             if (parent.Length > 0)
                 AddFolder(dirs, parent);
-            _folders[parent].Add(new Item { Name = path[(i + 1)..], Path = path, Size = e.Size, Packed = e.Packed, Modified = e.Modified, Encrypted = e.Encrypted, Entry = e, InArchive = true });
+            _folders[parent].Add(new Item
+            {
+                Name = path[(i + 1)..], Path = path, Size = e.Size, Packed = e.Packed, Modified = e.Modified,
+                Encrypted = e.Encrypted, Crc = e.Crc, Method = e.Method, InArchive = true,
+            });
             for (; parent.Length > 0; parent = parent.LastIndexOf('\\') is >= 0 and var k ? parent[..k] : "")
             {
                 var d = dirs[parent];
@@ -75,6 +90,11 @@ public sealed class OpenedArchive
                 d.Packed = (d.Packed ?? 0) + (e.Packed ?? 0);
             }
         }
+        FileCount = files;
+        TotalSize = totalSize;
+        TotalPacked = totalPacked;
+        IsEncrypted = encrypted;
+        listing.Entries.Clear();
     }
 
     Item AddFolder(Dictionary<string, Item> dirs, string path)

@@ -13,6 +13,7 @@ public static class Program
     static int Main()
     {
         var settings = Store.LoadSettings();
+        App.StartupSettings = settings;
         TempFolders.Wipe = settings.WipeTempFiles;
         CommandLine command;
         try { command = CommandLine.Parse(CommandLine.Split(Native.RawCommandLine).Skip(1).ToList()); }
@@ -62,6 +63,7 @@ public partial class App : Application
     public static JobQueue Queue { get; } = new();
     public static ObservableCollection<Job> Jobs { get; } = [];
     public static List<Window> Windows { get; } = [];
+    public static Settings StartupSettings { get; internal set; } = new();
     public static event Action? JobsChanged;
 
     public App(CommandLine command)
@@ -93,10 +95,10 @@ public partial class App : Application
             job.PropertyChanged += (_, _) => JobsChanged?.Invoke();
             JobsChanged?.Invoke();
         };
-        var settings = Store.LoadSettings();
+        var settings = StartupSettings;
         Queue.Parallel = settings.ParallelTasks;
         if (settings.DeleteTempFiles)
-            _ = Task.Run(TempFolders.DeleteLeftovers);
+            _ = DeleteTempLeftoversLaterAsync();
 
         if (_command.Verb == Verb.Open)
         {
@@ -107,20 +109,44 @@ public partial class App : Application
             new JobWindow(_command).Activate();
     }
 
+    static async Task DeleteTempLeftoversLaterAsync()
+    {
+        await Task.Delay(1500);
+        TempFolders.DeleteLeftovers();
+    }
+
+    /// <summary>Lets Windows release resident pages when 7Rar is idle, without interrupting running tasks.</summary>
+    public static bool TrimMemory()
+    {
+        if (Jobs.Any(j => j.IsActive))
+            return false;
+        Native.TrimWorkingSet();
+        return true;
+    }
+
     public static void Register(Window w)
     {
         Windows.Add(w);
         w.Closed += (_, _) => Windows.Remove(w);
         ((FrameworkElement)w.Content).ActualThemeChanged += (_, _) => ApplyTitleBarTheme(w);
-        ApplyTheme(w);
+        ApplyTheme(w, StartupSettings.Theme);
+        // The Windows 11 menu runs the program inside the context-menu package. Its AppUserModelID gives the window
+        // the grey icon of the package, so the window uses the usual AppUserModelID of the program instead.
+        if (Native.HasPackageIdentity)
+            Native.SetWindowAppId(Microsoft.UI.Win32Interop.GetWindowFromWindowId(w.AppWindow.Id),
+                Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "7Rar.exe"));
     }
 
-    public static void ApplyThemeToAll() => Windows.ForEach(ApplyTheme);
+    public static void ApplyThemeToAll()
+    {
+        var theme = Store.LoadSettings().Theme;
+        Windows.ForEach(w => ApplyTheme(w, theme));
+    }
 
-    static void ApplyTheme(Window w)
+    static void ApplyTheme(Window w, AppTheme theme)
     {
         if (w.Content is FrameworkElement e)
-            e.RequestedTheme = Store.LoadSettings().Theme switch { AppTheme.Light => ElementTheme.Light, AppTheme.Dark => ElementTheme.Dark, _ => ElementTheme.Default };
+            e.RequestedTheme = theme switch { AppTheme.Light => ElementTheme.Light, AppTheme.Dark => ElementTheme.Dark, _ => ElementTheme.Default };
         ApplyTitleBarTheme(w);
     }
 

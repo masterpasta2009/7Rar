@@ -93,13 +93,21 @@ public sealed class BackupPlan
     public string LastResult { get; set; } = "";
 }
 
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
+[JsonSerializable(typeof(Settings))]
+[JsonSerializable(typeof(List<string>))]
+[JsonSerializable(typeof(List<Profile>))]
+[JsonSerializable(typeof(List<SavedPassword>))]
+[JsonSerializable(typeof(List<BackupPlan>))]
+sealed partial class StoreJsonContext : JsonSerializerContext { }
+
 /// <summary>Files in %APPDATA%\7Rar. The files are read again for each request, because several 7Rar processes can work at the same time.</summary>
 public static class Store
 {
     public static string Folder { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "7Rar");
 
-    static readonly JsonSerializerOptions s_json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
+    static readonly JsonSerializerOptions s_json = StoreJsonContext.Default.Options;
 
     static T Load<T>(string name, Func<T> defaults, bool secret = false)
     {
