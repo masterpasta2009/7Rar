@@ -1,11 +1,17 @@
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using SevenRar.Core;
+using Windows.Foundation;
+using Windows.Graphics;
 
 namespace SevenRar.UI;
 
 public static class Dialogs
 {
+    /// <summary>For dialogs that are shown in a small window instead of the main window: the form is placed in this window.</summary>
+    public sealed record FormHost(Window Window, Panel Host);
+
     // WinUI can show only one dialog at the same time
     static readonly SemaphoreSlim s_one = new(1);
 
@@ -38,10 +44,12 @@ public static class Dialogs
         await ShowAsync(root, New(title, text, ok)) == ContentDialogResult.Primary;
 
     /// <summary>Shows an error of input inside the dialog, so the entered data is not lost.</summary>
-    static async Task<bool> ShowFormAsync(XamlRoot root, string title, FrameworkElement form, string ok, Func<string?> check)
+    static async Task<bool> ShowFormAsync(XamlRoot root, string title, FrameworkElement form, string ok, Func<string?> check, FormHost? host = null)
     {
         var bar = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false };
         form.MinWidth = 440;
+        if (host != null)
+            return await ShowInWindowAsync(host, title, form, ok, check, bar);
         var body = Ui.Column(12, bar, form);
         body.Margin = new Thickness(0, 0, 16, 0);
         var d = New(title, new ScrollViewer { Content = body }, ok);
@@ -56,6 +64,53 @@ public static class Dialogs
             }
         };
         return await ShowAsync(root, d) == ContentDialogResult.Primary;
+    }
+
+    /// <summary>Shows the form directly in a small window without the background of the main window.</summary>
+    static async Task<bool> ShowInWindowAsync(FormHost host, string title, FrameworkElement form, string ok, Func<string?> check, InfoBar bar)
+    {
+        var okButton = new Button { Content = ok, Style = Ui.Style("AccentButtonStyle"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var cancelButton = new Button { Content = "Cancel", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var buttons = Ui.Columns("*,*", okButton, cancelButton);
+        var scroll = new ScrollViewer { Content = Ui.Column(12, bar, form), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var body = new Grid { Padding = new Thickness(24, 20, 24, 24), RowSpacing = 12 };
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        Grid.SetRow(scroll, 1);
+        Grid.SetRow(buttons, 2);
+        body.Children.Add(Ui.Text(title, "TitleTextBlockStyle"));
+        body.Children.Add(scroll);
+        body.Children.Add(buttons);
+        host.Host.Children.Clear();
+        host.Host.Children.Add(body);
+        var result = new TaskCompletionSource<bool>();
+        okButton.Click += (_, _) =>
+        {
+            if (check() is { } error)
+            {
+                bar.Message = error;
+                bar.IsOpen = true;
+                return;
+            }
+            result.TrySetResult(true);
+        };
+        cancelButton.Click += (_, _) => result.TrySetResult(false);
+        host.Window.Closed += (_, _) => result.TrySetResult(false);
+        FitToContent(host);
+        return await result.Task;
+    }
+
+    static void FitToContent(FormHost host)
+    {
+        if (host.Window.Content is not FrameworkElement root || root.XamlRoot is not { } xr)
+            return;
+        const double width = 560;
+        root.Measure(new Size(width, double.PositiveInfinity));
+        var scale = xr.RasterizationScale;
+        var area = DisplayArea.GetFromWindowId(host.Window.AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        var height = Math.Min(root.DesiredSize.Height, area.Height / scale);
+        host.Window.AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(width * scale), (int)Math.Ceiling(height * scale)));
     }
 
     public static async Task<string?> InputAsync(XamlRoot root, string title, string label, string value, Func<string, string?>? check = null)
@@ -115,7 +170,7 @@ public static class Dialogs
 
     // ---- create
 
-    public static async Task<CreateOptions?> CreateAsync(XamlRoot root, IReadOnlyList<string> sources, string folder, string? name = null, string? format = null)
+    public static async Task<CreateOptions?> CreateAsync(XamlRoot root, IReadOnlyList<string> sources, string folder, string? name = null, string? format = null, FormHost? host = null)
     {
         var profiles = Store.LoadProfiles();
         var profile = Store.DefaultProfile();
@@ -163,7 +218,7 @@ public static class Dialogs
                 if (password.IsEnabled && password.Password != again.Password)
                     return "The passwords are different.";
                 return editor.Check();
-            }))
+            }, host))
             return null;
         return new()
         {
@@ -178,7 +233,7 @@ public static class Dialogs
     // ---- extract
 
     /// <summary>folder: the folder without the name of archive.</summary>
-    public static async Task<List<ExtractOptions>?> ExtractAsync(XamlRoot root, IReadOnlyList<string> archives, string folder, IReadOnlyList<string>? items = null, string baseFolder = "", string? type = null)
+    public static async Task<List<ExtractOptions>?> ExtractAsync(XamlRoot root, IReadOnlyList<string> archives, string folder, IReadOnlyList<string>? items = null, string baseFolder = "", string? type = null, FormHost? host = null)
     {
         var settings = Store.LoadSettings();
         var path = new TextBox { Header = "Extract to", Text = folder };
@@ -199,7 +254,7 @@ public static class Dialogs
         if (items == null)
             form.Children.Add(delete);
         if (!await ShowFormAsync(root, archives.Count == 1 ? $"Extract \"{Path.GetFileName(archives[0])}\"" : $"Extract {archives.Count} archives", form, "Extract",
-            () => Path.IsPathFullyQualified(path.Text.Trim()) ? null : "Enter the full path of folder."))
+            () => Path.IsPathFullyQualified(path.Text.Trim()) ? null : "Enter the full path of folder.", host))
             return null;
         settings.OpenFolderAfterExtract = open.IsChecked == true;
         settings.Overwrite = (OverwriteMode)overwrite.SelectedIndex;

@@ -1,6 +1,6 @@
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using SevenRar.Core;
 using Windows.Graphics;
 
@@ -9,28 +9,55 @@ namespace SevenRar.UI;
 /// <summary>Small window for the commands from Explorer menu. It closes after success.</summary>
 public sealed partial class JobWindow : Window
 {
+    const double TitleBarHeight = 36;
     readonly CommandLine _command;
+    readonly Grid _root = new();
+    readonly Grid _content = new();
+    readonly bool _dialog;
 
     public JobWindow(CommandLine command)
     {
         _command = command;
+        _dialog = command.ShowDialog && command.Verb is Verb.Create or Verb.Extract;
         Title = "7Rar";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "7Rar.ico"));
-        SystemBackdrop = new MicaBackdrop();
-        var root = new Grid { Children = { new TasksView(true) } };
-        Content = root;
-        App.Register(this);
-        root.Loaded += async (_, _) =>
+        ExtendsContentIntoTitleBar = true;
+        if (_dialog && AppWindow.Presenter is OverlappedPresenter p)
         {
-            var scale = root.XamlRoot.RasterizationScale;
-            AppWindow.Resize(command.ShowDialog ? new SizeInt32((int)(680 * scale), (int)(720 * scale)) : new SizeInt32((int)(560 * scale), (int)(280 * scale)));
-            await RunAsync(root.XamlRoot);
+            p.IsMinimizable = false;
+            p.IsMaximizable = false;
+            p.IsResizable = false;
+        }
+        var drag = new Grid { Height = TitleBarHeight, Padding = new Thickness(12, 0, 140, 0) };
+        drag.Children.Add(new TextBlock { Text = "7Rar", VerticalAlignment = VerticalAlignment.Center });
+        _root.Style = Ui.Style("WindowStyle");
+        _root.RowDefinitions.Add(new() { Height = new GridLength(TitleBarHeight) });
+        _root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        Grid.SetRow(_content, 1);
+        _root.Children.Add(drag);
+        _root.Children.Add(_content);
+        Content = _root;
+        SetTitleBar(drag);
+        App.Register(this);
+        _root.Loaded += async (_, _) =>
+        {
+            if (!_dialog)
+                ShowTasks();
+            await RunAsync(_root.XamlRoot);
         };
         Closed += (_, _) =>
         {
             foreach (var j in App.Jobs)
                 j.Cancel();
         };
+    }
+
+    void ShowTasks()
+    {
+        _content.Children.Clear();
+        _content.Children.Add(new TasksView(true));
+        var scale = _root.XamlRoot.RasterizationScale;
+        AppWindow.ResizeClient(new SizeInt32((int)(560 * scale), (int)(300 * scale)));
     }
 
     async Task RunAsync(XamlRoot root)
@@ -50,13 +77,19 @@ public sealed partial class JobWindow : Window
         if (c.Paths.Count == 0)
             return false;
         var type = c.Type.Length > 0 ? c.Type : null;
+        var host = _dialog ? new Dialogs.FormHost(this, _content) : null;
         switch (c.Verb)
         {
             case Verb.Extract:
                 var open = c.ShowDialog && Store.LoadSettings().OpenFolderAfterExtract;
                 if (c.ShowDialog)
                 {
-                    await Commands.ExtractWithDialogAsync(root, c.Paths, Path.GetDirectoryName(c.Paths[0])!, type: type);
+                    if (await Dialogs.ExtractAsync(root, c.Paths, Path.GetDirectoryName(c.Paths[0])!, type: type, host: host) is { } list)
+                    {
+                        ShowTasks();
+                        foreach (var o in list)
+                            await Commands.ExtractAsync(root, o, open);
+                    }
                     break;
                 }
                 foreach (var p in c.Paths)
@@ -80,8 +113,11 @@ public sealed partial class JobWindow : Window
                 var folder = Path.GetDirectoryName(c.Paths[0])!;
                 if (c.ShowDialog)
                 {
-                    if (await Dialogs.CreateAsync(root, c.Paths, folder, c.Output.Length > 0 ? Archive.BaseName(c.Output) : null, type) is { } o)
+                    if (await Dialogs.CreateAsync(root, c.Paths, folder, c.Output.Length > 0 ? Archive.BaseName(c.Output) : null, type, host) is { } o)
+                    {
+                        ShowTasks();
                         await Commands.AddCreateCheckedAsync(root, o);
+                    }
                     break;
                 }
                 var output = Path.IsPathFullyQualified(c.Output) ? c.Output : Path.Combine(folder, c.Output);
