@@ -111,19 +111,20 @@ public static class Commands
         }
     }
 
-    public static async Task ProtectAsync(XamlRoot root, string archive)
+    public static async Task<Job?> ProtectAsync(XamlRoot root, string archive)
     {
         if (Archive.IsVolume(archive))
         {
             var s = await Dialogs.InputAsync(root, "Recovery volumes", "Number of recovery volumes. Each of them can replace any lost volume.", "1", v => CheckNumber(v, 1));
-            if (s != null)
-                App.Queue.Add("Recovery volumes " + Path.GetFileName(archive), j => Operations.AddRecoveryVolumesAsync(j, archive, int.Parse(s)));
-            return;
+            return s != null
+                ? App.Queue.Add("Recovery volumes " + Path.GetFileName(archive), j => Operations.AddRecoveryVolumesAsync(j, archive, int.Parse(s)))
+                : null;
         }
         var old = await Task.Run(() => Operations.RecordPercentAsync(archive));
         var p = await Dialogs.InputAsync(root, "Recovery record", "Size of recovery record, % of the archive (0: remove it)", old > 0 ? old.ToString() : "5", v => CheckNumber(v, 0));
-        if (p != null)
-            App.Queue.Add("Recovery record " + Path.GetFileName(archive), j => Operations.AddRecordAsync(j, archive, int.Parse(p)));
+        return p != null
+            ? App.Queue.Add("Recovery record " + Path.GetFileName(archive), j => Operations.AddRecordAsync(j, archive, int.Parse(p)))
+            : null;
     }
 
     static string? CheckNumber(string s, int min) => int.TryParse(s, out var n) && n >= min && n <= 100 ? null : $"Enter a number from {min} to 100.";

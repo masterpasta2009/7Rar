@@ -1175,6 +1175,7 @@ int Main2(
       lo.ExcludeDirItems = options.Censor.ExcludeDirItems;
       lo.ExcludeFileItems = options.Censor.ExcludeFileItems;
       lo.DisablePercents = options.DisablePercents;
+      lo.TechCompact = options.TechCompact;
 
       hresultMain = ListArchives(
           lo,

@@ -416,6 +416,31 @@ void Z7_FASTCALL AesCtr_Code(UInt32 *p, Byte *data, size_t numBlocks)
   }
 }
 
+void Z7_FASTCALL AesCbc_Encode_HW(UInt32 *p, Byte *data, size_t numBlocks)
+{
+  AesCbc_Encode(p, data, numBlocks);
+}
+
+void Z7_FASTCALL AesCbc_Decode_HW(UInt32 *p, Byte *data, size_t numBlocks)
+{
+  AesCbc_Decode(p, data, numBlocks);
+}
+
+void Z7_FASTCALL AesCtr_Code_HW(UInt32 *p, Byte *data, size_t numBlocks)
+{
+  AesCtr_Code(p, data, numBlocks);
+}
+
+void Z7_FASTCALL AesCbc_Decode_HW_256(UInt32 *p, Byte *data, size_t numBlocks)
+{
+  AesCbc_Decode(p, data, numBlocks);
+}
+
+void Z7_FASTCALL AesCtr_Code_HW_256(UInt32 *p, Byte *data, size_t numBlocks)
+{
+  AesCtr_Code(p, data, numBlocks);
+}
+
 #undef xtime
 #undef Ui32
 #undef gb0

@@ -1029,6 +1029,15 @@ UInt32 * GetMatchesSpec1(UInt32 lenLimit, UInt32 curMatch, UInt32 pos, const Byt
 }
 
 
+Z7_NO_INLINE
+UInt32 * GetMatchesSpec1_MT(UInt32 lenLimit, UInt32 curMatch, UInt32 pos, const Byte *cur, CLzRef *son,
+    size_t _cyclicBufferPos, UInt32 _cyclicBufferSize, UInt32 cutValue,
+    UInt32 *d, UInt32 maxLen)
+{
+  return GetMatchesSpec1(lenLimit, curMatch, pos, cur, son, _cyclicBufferPos, _cyclicBufferSize, cutValue, d, maxLen);
+}
+
+
 static void SkipMatchesSpec(UInt32 lenLimit, UInt32 curMatch, UInt32 pos, const Byte *cur, CLzRef *son,
     size_t _cyclicBufferPos, UInt32 _cyclicBufferSize, UInt32 cutValue)
 {

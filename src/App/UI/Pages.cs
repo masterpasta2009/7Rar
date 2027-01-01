@@ -198,7 +198,10 @@ public sealed partial class BatchPage : UserControl
 
     void Add(IEnumerable<string> paths)
     {
-        _paths.AddRange(paths.Where(p => p.Length > 0).Except(_paths).ToList());
+        var known = _paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in paths)
+            if (p.Length > 0 && known.Add(p))
+                _paths.Add(p);
         Update();
     }
 

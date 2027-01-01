@@ -156,6 +156,7 @@ enum Enum
   kListfileCharSet,
   kConsoleCharSet,
   kTechMode,
+  kTechCompact,
   kListFields,
   kListPathSlash,
   kListTimestampUTC,
@@ -305,6 +306,7 @@ static const CSwitchForm kSwitchForms[] =
   { "scs", SWFRM_STRING },
   { "scc", SWFRM_STRING },
   { "slt", SWFRM_SIMPLE },
+  { "slc", SWFRM_SIMPLE },
   { "slf", SWFRM_STRING_SINGL(1) },
   { "slsl", SWFRM_MINUS },
   { "slmu", SWFRM_MINUS },
@@ -1030,6 +1032,7 @@ void CArcCmdLineParser::Parse1(const UStringVector &commandStrings,
   if (parser[NKey::kListTimestampUTC].ThereIs)
     g_Timestamp_Show_UTC = !parser[NKey::kListTimestampUTC].WithMinus;
   options.TechMode = parser[NKey::kTechMode].ThereIs;
+  options.TechCompact = parser[NKey::kTechCompact].ThereIs;
   options.ShowTime = parser[NKey::kShowTime].ThereIs;
 
   if (parser[NKey::kDisablePercents].ThereIs)

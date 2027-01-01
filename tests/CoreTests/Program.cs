@@ -15,6 +15,28 @@ string P(params string[] p) => Path.Combine([root, .. p]);
 static void Check(bool ok, string what) { if (!ok) throw new Exception("Check failed: " + what); }
 static string Hash(string dir) => string.Join('\n', Directory.GetFiles(dir, "*", SearchOption.AllDirectories)
     .Select(f => Path.GetRelativePath(dir, f) + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)))).Order(StringComparer.Ordinal));
+static uint Crc32Ref(byte[] data)
+{
+    var crc = 0xFFFFFFFFu;
+    foreach (var b in data)
+    {
+        crc ^= b;
+        for (var k = 0; k < 8; k++)
+            crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+    }
+    return ~crc;
+}
+static ulong Crc64Ref(byte[] data)
+{
+    var crc = ulong.MaxValue;
+    foreach (var b in data)
+    {
+        crc ^= b;
+        for (var k = 0; k < 8; k++)
+            crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xC96C5795D7870F42UL : crc >> 1;
+    }
+    return ~crc;
+}
 static async Task<Job> Run(Func<Job, Task> work, JobState expected = JobState.Done)
 {
     var job = new Job("test", work);
@@ -67,8 +89,9 @@ foreach (var p in new Profile[]
     new() { Format = "zip", Method = "LZMA", Dictionary = "8m" }, new() { Format = "zip", Gpu = true }, new() { Format = "7z", Level = 0 },
     new() { Format = "7z", ExtraArgs = "-mf=off \"-xr!no such file\"", TestAfter = true }, new() { Format = "7z", RecoveryPercent = 5 },
     new() { Format = "zip", RecoveryPercent = 5, TestAfter = true }, new() { Format = "7z", Sfx = true },
+    new() { Format = "7z", Threads = 4 },
 })
-    await Test($"create + extract {p.Format} {p.Method} level {p.Level} rr {p.RecoveryPercent} sfx {p.Sfx} gpu {p.Gpu}", async () =>
+    await Test($"create + extract {p.Format} {p.Method} level {p.Level} rr {p.RecoveryPercent} sfx {p.Sfx} gpu {p.Gpu} threads {p.Threads}", async () =>
     {
         var name = "x." + p.Extension;
         var job = await Run(j => Operations.CreateAsync(j, New(name, p)));
@@ -109,6 +132,56 @@ await Test("list", async () =>
     Check(l.Entries.Count == 7 && l.Type == "7z" && l.CanModify && !l.IsEncrypted && l.SingleRoot() == "src", "properties");
     var a = l.Entries.Single(e => e.Path == @"src\a.txt");
     Check(a is { Size: 240000, IsDir: false, Crc.Length: 8 } && a.Modified > DateTime.Now.AddMinutes(-5), "entry");
+});
+
+foreach (var f in new[] { "7z", "zip" })
+    await Test("compact listing matches " + f, async () =>
+    {
+        var p = f == "7z" ? new Profile() : new Profile { Format = "zip" };
+        await Run(j => Operations.CreateAsync(j, New("x." + f, p)));
+        var full = await Archive.ListAsync(P("x." + f));
+        var entries = new List<ArchiveEntry>();
+        var compact = await Archive.ListCompactAsync(P("x." + f), null, null, default,
+            (path, isDir, hasSize, size, hasPacked, packed, hasModified, modified, crc, encrypted, method) =>
+                entries.Add(new ArchiveEntry
+                {
+                    Path = path.ToString(), IsDir = isDir, Size = hasSize ? size : null, Packed = hasPacked ? packed : null,
+                    Modified = hasModified ? modified : null, Crc = crc.ToString(), Encrypted = encrypted, Method = method.ToString(),
+                }));
+        Check(compact.Type == full.Type && compact.CanModify == full.CanModify, "header properties");
+        Check(entries.Count == full.Entries.Count, $"count {entries.Count} != {full.Entries.Count}");
+        foreach (var e in full.Entries)
+        {
+            var c = entries.Single(x => x.Path == e.Path);
+            Check(c.IsDir == e.IsDir && c.Size == e.Size && c.Packed == e.Packed && c.Encrypted == e.Encrypted, "entry " + e.Path);
+            Check(c.Crc.Equals(e.Crc, StringComparison.OrdinalIgnoreCase), "crc " + e.Path);
+            Check(c.Method == e.Method, $"method {e.Path}: '{c.Method}' != '{e.Method}'");
+            if (e.Modified is { } t)
+                Check(c.Modified is { } ct && Math.Abs((t - ct).TotalSeconds) < 1, "time " + e.Path);
+        }
+        var streamed = new List<ArchiveEntry>();
+        var l = await Archive.ListAsync(P("x." + f), onEntry: e => streamed.Add(e));
+        Check(l.Entries.Count == 0 && streamed.Count == full.Entries.Count, "streamed listing");
+    });
+
+await Test("count existing for extraction", async () =>
+{
+    await Run(j => Operations.CreateAsync(j, New("x.7z", new())));
+    var dest = P("out", "src");
+    Directory.CreateDirectory(Path.Combine(dest, "папка ü"));
+    File.WriteAllText(Path.Combine(dest, "a.txt"), "x");
+    Check(await Operations.CountExistingAsync(P("x.7z"), null, null, dest, null, "", true) == 1, "root prefix");
+    Check(await Operations.CountExistingAsync(P("x.7z"), null, null, dest, null, "", false) == 0, "no prefix strip");
+    var dest2 = P("out2", "other");
+    Directory.CreateDirectory(Path.Combine(dest2, "src"));
+    File.WriteAllText(Path.Combine(dest2, "src", "a.txt"), "x");
+    Check(await Operations.CountExistingAsync(P("x.7z"), null, null, dest2, null, "", true) == 1, "other folder name");
+    var dest3 = P("out3");
+    Directory.CreateDirectory(dest3);
+    File.WriteAllText(Path.Combine(dest3, "a.txt"), "x");
+    Check(await Operations.CountExistingAsync(P("x.7z"), null, null, dest3, [@"src\a.txt", @"src\папка ü"], "src", false) == 1, "items and base folder");
+    Check(await Operations.CountExistingAsync(P("x.7z"), null, null, dest3, null, "src", false) == 1, "base folder");
+    Check(await Operations.CountExistingAsync(P("x.7z"), null, null, dest, [@"src\a.txt", @"src\b.txt"], "", true) == 1, "items");
 });
 
 await Test("extract selected items from folder", async () =>
@@ -277,6 +350,27 @@ await Test("backup", async () =>
     Check(Directory.GetFiles(P("bak")).Length == 3 && Store.LoadBackups()[0].LastResult.StartsWith("Failed"), "deleted password");
     foreach (var s in Enum.GetValues<Schedule>())
         _ = System.Xml.Linq.XDocument.Parse(Backups.TaskXml(new() { Name = "<&\">", Schedule = s }, @"C:\a & b\7Rar.exe").Replace("UTF-16", "UTF-8"));
+});
+
+await Test("hash algorithms", async () =>
+{
+    var alg = Enumerable.Range(0, 20000).Select(i => (byte)(i * 37 + (i >> 3))).ToArray();
+    File.WriteAllBytes(P("src", "alg.bin"), alg);
+    File.WriteAllBytes(P("src", "nine.bin"), "123456789"u8.ToArray());
+    var files = new[] { P("src", "alg.bin"), P("src", "nine.bin") };
+    var expected = new Dictionary<string, string[]>
+    {
+        ["CRC32"] = [Crc32Ref(alg).ToString("X8"), "CBF43926"],
+        ["CRC64"] = [Crc64Ref(alg).ToString("X16"), "995DC9BBDF1939FA"],
+        ["SHA1"] = [Convert.ToHexString(SHA1.HashData(alg)), "F7C3BC1D808E04732ADF679965CCC34CA7AE3441"],
+        ["SHA256"] = [Convert.ToHexString(SHA256.HashData(alg)), "15E2B0D3C33891EBB0F1EF609EC419420C20E320CE94C65FBC8C3312448EB225"],
+    };
+    foreach (var (method, hashes) in expected)
+    {
+        var r = await Operations.HashAsync(new Job("", _ => Task.CompletedTask), files, method);
+        foreach (var h in hashes)
+            Check(r.Lines.Any(l => l.Contains(h, StringComparison.OrdinalIgnoreCase)), $"{method} missing {h}: {string.Join('\n', r.Lines)}");
+    }
 });
 
 await Test("hash and test", async () =>

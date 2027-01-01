@@ -85,6 +85,12 @@ public static partial class Engine
         finally
         {
             processChanged?.Invoke(null);
+            try
+            {
+                if (!p.HasExited)
+                    Kill(p);
+            }
+            catch (InvalidOperationException) { }
         }
     }
 
@@ -106,6 +112,13 @@ public static partial class Engine
     // Progress text is separated with \r or \b, and usual lines with \n
     static async Task ReadAsync(StreamReader reader, Action<string> addLine, Action<int, string?>? progress)
     {
+        if (progress == null)
+        {
+            while (await reader.ReadLineAsync() is { } text)
+                if (!string.IsNullOrWhiteSpace(text))
+                    addLine(text);
+            return;
+        }
         var buf = new char[4096];
         var line = new StringBuilder();
         void Flush()
@@ -116,7 +129,7 @@ public static partial class Engine
             line.Clear();
             var m = PercentRegex().Match(s);
             if (m.Success)
-                progress?.Invoke(Math.Min(100, int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)), m.Groups[2].Value.Trim() is { Length: > 0 } f ? f : null);
+                progress(Math.Min(100, int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)), m.Groups[2].Value.Trim() is { Length: > 0 } f ? f : null);
             else if (!string.IsNullOrWhiteSpace(s))
                 addLine(s);
         }

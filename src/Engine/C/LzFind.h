@@ -114,7 +114,7 @@ void MatchFinder_Normalize3(UInt32 subValue, CLzRef *items, size_t numItems);
     (p)->streamPos -= (subValue);
 
 
-UInt32 * GetMatchesSpec1(UInt32 lenLimit, UInt32 curMatch, UInt32 pos, const Byte *buffer, CLzRef *son,
+UInt32 * GetMatchesSpec1_MT(UInt32 lenLimit, UInt32 curMatch, UInt32 pos, const Byte *buffer, CLzRef *son,
     size_t _cyclicBufferPos, UInt32 _cyclicBufferSize, UInt32 _cutValue,
     UInt32 *distances, UInt32 maxLen);
 

@@ -14,16 +14,13 @@
   </PropertyGroup>
   <Import Project="Common.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ImportGroup Label="ExtensionSettings">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
-  </ImportGroup>
   <PropertyGroup>
     <TargetName>7z</TargetName>
     <TargetExt>.dll</TargetExt>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <PreprocessorDefinitions>Z7_EXTERNAL_CODECS;Z7_LZMA_DEC_OPT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>Z7_EXTERNAL_CODECS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -311,16 +308,7 @@
     <ClCompile Include="..\src\Engine\C\XzCrc64.c" />
     <ClCompile Include="..\src\Engine\C\Sha1.c" />
     <ClCompile Include="..\src\Engine\C\Sha256.c" />
-  </ItemGroup>
-  <ItemGroup>
-    <MASM Include="..\src\Engine\Asm\x86\AesOpt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\7zCrcOpt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\XzCrc64Opt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\LzFindOpt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\LzmaDecOpt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\Sha1Opt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\Sha256Opt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\Sort.asm" />
+    <ClCompile Include="..\src\Engine\C\Sort.c" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\src\Engine\CPP\7zip\Bundles\7zDll\resource.rc" />
@@ -589,7 +577,4 @@
     <ClInclude Include="..\src\Engine\CPP\Windows\WinDefs.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <ImportGroup Label="ExtensionTargets">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
-  </ImportGroup>
 </Project>

@@ -14,9 +14,6 @@
   </PropertyGroup>
   <Import Project="Common.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ImportGroup Label="ExtensionSettings">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
-  </ImportGroup>
   <PropertyGroup>
     <!-- the target Pack makes 7Rar-Setup-x64.exe from it -->
     <OutDir>$(IntDir)</OutDir>
@@ -47,9 +44,6 @@
     <ClCompile Include="..\src\Engine\C\LzmaDec.c" />
     <ClCompile Include="..\src\Engine\C\7zCrc.c" />
     <ClCompile Include="..\src\Installer\Setup\Setup.c" />
-  </ItemGroup>
-  <ItemGroup>
-    <MASM Include="..\src\Engine\Asm\x86\7zCrcOpt.asm" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\src\Installer\Setup\resource.rc" />
@@ -84,9 +78,6 @@
     <ClInclude Include="..\src\Installer\Setup\resource.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <ImportGroup Label="ExtensionTargets">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
-  </ImportGroup>
   <PropertyGroup>
     <BinDir>$(MSBuildThisFileDirectory)..\build\$(Configuration)\</BinDir>
     <SetupFile>$(BinDir)7Rar-Setup-x64.exe</SetupFile>

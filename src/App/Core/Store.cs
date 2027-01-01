@@ -108,33 +108,49 @@ public static class Store
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "7Rar");
 
     static readonly JsonSerializerOptions s_json = StoreJsonContext.Default.Options;
+    static readonly Lock s_io = new();
 
     static T Load<T>(string name, Func<T> defaults, bool secret = false)
     {
         var path = Path.Combine(Folder, name);
-        if (!File.Exists(path))
-            return defaults();
-        try
+        lock (s_io)
         {
-            var data = File.ReadAllBytes(path);
-            return JsonSerializer.Deserialize<T>(secret ? Native.Protect(data, false) : data, s_json) ?? defaults();
-        }
-        catch (Exception e) when (e is JsonException or System.ComponentModel.Win32Exception)
-        {
-            // The user can repair or decrypt the copy, for example after the password of Windows was reset
-            File.Move(path, path + ".damaged", true);
-            return defaults();
+            if (!File.Exists(path))
+                return defaults();
+            try
+            {
+                var data = File.ReadAllBytes(path);
+                return JsonSerializer.Deserialize<T>(secret ? Native.Protect(data, false) : data, s_json) ?? defaults();
+            }
+            catch (Exception e) when (e is JsonException or System.ComponentModel.Win32Exception)
+            {
+                // The user can repair or decrypt the copy, for example after the password of Windows was reset
+                File.Move(path, path + ".damaged", true);
+                return defaults();
+            }
         }
     }
 
     static void Save<T>(string name, T value, bool secret = false)
     {
-        Directory.CreateDirectory(Folder);
         var data = JsonSerializer.SerializeToUtf8Bytes(value, s_json);
         var path = Path.Combine(Folder, name);
-        var temp = $"{path}.{Environment.ProcessId}.tmp";
-        File.WriteAllBytes(temp, secret ? Native.Protect(data, true) : data);
-        File.Move(temp, path, true);
+        var temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+        lock (s_io)
+        {
+            Directory.CreateDirectory(Folder);
+            try
+            {
+                File.WriteAllBytes(temp, secret ? Native.Protect(data, true) : data);
+                File.Move(temp, path, true);
+            }
+            catch
+            {
+                try { File.Delete(temp); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                throw;
+            }
+        }
     }
 
     public static Settings LoadSettings() => Load("settings.json", () => new Settings());
@@ -146,7 +162,11 @@ public static class Store
         if (LoadSettings().RememberRecent)
             Save("recent.json", LoadRecent().Where(p => !p.Equals(path, StringComparison.OrdinalIgnoreCase)).Prepend(path).Take(10).ToList());
     }
-    public static void ClearRecent() => File.Delete(Path.Combine(Folder, "recent.json"));
+    public static void ClearRecent()
+    {
+        lock (s_io)
+            File.Delete(Path.Combine(Folder, "recent.json"));
+    }
 
     public static List<Profile> LoadProfiles() => Load("profiles.json", () => Profile.Defaults);
     public static void Save(List<Profile> p) => Save("profiles.json", p);

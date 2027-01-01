@@ -93,12 +93,12 @@ public static partial class Operations
             throw new JobFailedException("Incorrect volume size: " + volumes);
         var useRecord = p.RecoveryPercent > 0 && p.Format is ("7z" or "zip") && volumes.Length == 0 && !p.Sfx;
         var useRev = p.RecoveryVolumes > 0 && volumes.Length > 0;
-        var stages = (isTar ? 2 : 1) + (useRecord || useRev ? 1 : 0) + (p.TestAfter ? 1 : 0);
-        var stage = 0;
 
         // New archive is written with another name. So old archive is not lost after error or cancel.
         var update = !o.Replace && volumes.Length == 0 && !isTar && File.Exists(archive);
         var percent = update ? await RecordPercentAsync(archive, job.Token) : 0;
+        var stages = (isTar ? 2 : 1) + (useRecord || useRev || percent > 0 ? 1 : 0) + (p.TestAfter ? 1 : 0);
+        var stage = 0;
         var output = update || volumes.Length > 0 ? archive : archive + ".new.7rar-tmp";
         if (volumes.Length > 0 && File.Exists(archive + ".001"))
             throw new JobFailedException("The archive already exists: " + archive + ".001");
@@ -235,8 +235,12 @@ public static partial class Operations
         var masks = Store.LoadSettings().ActiveBlockMasks.ToList();
         if (masks.Count > 0)
         {
-            var listing = await Archive.ListAsync(archive, o.Password, type, job.Token);
-            var blocked = listing.Entries.Where(e => !e.IsDir && IsSelected(e.Path, o.Items) && IsBlocked(e.Path, masks)).Select(e => e.Path).ToList();
+            var blocked = new List<string>();
+            await Archive.ListAsync(archive, o.Password, type, job.Token, e =>
+            {
+                if (!e.IsDir && IsSelected(e.Path, o.Items) && IsBlocked(e.Path, masks))
+                    blocked.Add(e.Path);
+            });
             if (blocked.Count > 0)
             {
                 foreach (var b in blocked)
@@ -256,7 +260,7 @@ public static partial class Operations
                 await job.RunAsync([.. args, "-i@" + WriteList(temp, "items.txt", items), "--", archive], o.Password);
                 var from = Path.Combine(stage, o.BaseFolder);
                 if (Directory.Exists(from))
-                    MoveTree(from, o.Destination, o.Overwrite);
+                    MoveTree(from, o.Destination, o.Overwrite, job.Token);
             }
             finally
             {
@@ -291,6 +295,52 @@ public static partial class Operations
         items == null || items.Any(i => path.Equals(i, StringComparison.OrdinalIgnoreCase)
             || path.StartsWith(i + "\\", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Number of files that the extraction would overwrite. Streaming, without keeping the listing.</summary>
+    public static async Task<int> CountExistingAsync(string archive, string? password, string? type, string destination,
+        IReadOnlyList<string>? items, string baseFolder, bool removeDuplicateRoot, CancellationToken token = default)
+    {
+        var destinationName = Path.GetFileName(destination);
+        var basePrefix = baseFolder.Length > 0 ? baseFolder + "\\" : null;
+        var trackRoot = basePrefix == null && removeDuplicateRoot;
+        string? root = null;
+        var rootValid = true;
+        var plain = 0;
+        var prefixed = 0;
+        await Archive.ListAsync(archive, password, type, token, e =>
+        {
+            var path = e.Path;
+            var sep = path.IndexOfAny(['\\', '/']);
+            if (trackRoot)
+            {
+                if (sep < 0 && !e.IsDir)
+                    rootValid = false;
+                var r = sep < 0 ? path : path[..sep];
+                if (root == null)
+                    root = r;
+                else if (!root.Equals(r, StringComparison.OrdinalIgnoreCase))
+                    rootValid = false;
+            }
+            if (e.IsDir || (items != null && !IsSelected(path, items)))
+                return;
+            if (basePrefix != null)
+            {
+                var rel = path.StartsWith(basePrefix, StringComparison.OrdinalIgnoreCase) ? path[basePrefix.Length..] : path;
+                if (File.Exists(Path.Combine(destination, rel)))
+                    plain++;
+                return;
+            }
+            if (File.Exists(Path.Combine(destination, path)))
+                plain++;
+            if (trackRoot && root != null && path.Length > root.Length + 1
+                && path.StartsWith(root, StringComparison.OrdinalIgnoreCase) && path[root.Length] is '\\' or '/'
+                && File.Exists(Path.Combine(destination, path[(root.Length + 1)..])))
+                prefixed++;
+        });
+        if (basePrefix != null)
+            return plain;
+        return trackRoot && rootValid && root != null && root.Equals(destinationName, StringComparison.OrdinalIgnoreCase) ? prefixed : plain;
+    }
+
     /// <summary>Windows ignores dots and spaces at the end of names, and ':' starts the name of stream.</summary>
     public static bool IsBlocked(string path, IEnumerable<string> masks)
     {
@@ -298,19 +348,22 @@ public static partial class Operations
         return masks.Any(m => Archive.MatchesMask(m, name));
     }
 
-    static void MoveTree(string from, string to, OverwriteMode mode)
+    static void MoveTree(string from, string to, OverwriteMode mode, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         Directory.CreateDirectory(to);
         foreach (var d in Directory.GetDirectories(from))
         {
+            token.ThrowIfCancellationRequested();
             var target = Path.Combine(to, Path.GetFileName(d));
             if (Path.Exists(target) || (File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0 && Directory.Exists(target))
-                MoveTree(d, target, mode);
+                MoveTree(d, target, mode, token);
             else
                 Directory.Move(d, target);
         }
         foreach (var f in Directory.GetFiles(from))
         {
+            token.ThrowIfCancellationRequested();
             var target = Path.Combine(to, Path.GetFileName(f));
             if (Path.Exists(target))
             {

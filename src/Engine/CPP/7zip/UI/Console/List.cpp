@@ -1092,6 +1092,9 @@ HRESULT ListArchives(
 
   numErrors = 0;
   numWarnings = 0;
+  const bool compact = listOptions.TechCompact;
+  if (compact)
+    techMode = true;
 
   CFieldPrinter fp;
   if (!techMode)
@@ -1259,6 +1262,13 @@ HRESULT ListArchives(
     {
       RINOK(Print_OpenArchive_Props(g_StdOut, codecs, arcLink))
 
+      if (compact)
+      {
+        const CArc &arc0 = arcLink.Arcs.Back();
+        UInt32 count = 0;
+        if (arc0.Archive && arc0.Archive->GetNumberOfItems(&count) == S_OK)
+          g_StdOut << "Entries = " << count << endl;
+      }
       g_StdOut << endl;
       if (techMode)
         g_StdOut << "----------\n";
@@ -1276,7 +1286,7 @@ HRESULT ListArchives(
     fp.Arc = &arc;
     fp.TechMode = techMode;
     IInArchive *archive = arc.Archive;
-    if (techMode)
+    if (techMode && !compact)
     {
       fp.Clear();
       RINOK(fp.AddMainProps(archive))
@@ -1293,6 +1303,13 @@ HRESULT ListArchives(
  
     CReadArcItem item;
     UStringVector pathParts;
+
+    UInt32 cachedBlock = 0;
+    bool cachedBlockValid = false;
+    bool cachedEncrypted = false;
+    AString cachedMethod;
+    AString compactLine;
+    FILE *outFile = g_StdOut;
     
     for (UInt32 i = 0; i < numItems; i++)
     {
@@ -1359,6 +1376,81 @@ HRESULT ListArchives(
 
       if (isAltStream && !showAltStreams)
         continue;
+
+      if (compact)
+      {
+        compactLine.Empty();
+        compactLine.Add_Char(fp.IsDir ? 'D' : 'F');
+        compactLine.Add_Char('\t');
+        if (st.Size.Def)
+          compactLine.Add_UInt64(st.Size.Val);
+        compactLine.Add_Char('\t');
+        if (st.PackSize.Def)
+          compactLine.Add_UInt64(st.PackSize.Val);
+        compactLine.Add_Char('\t');
+        if (st.MTime.Def)
+        {
+          char temp[64];
+          PrintTime(temp, st.MTime, false);
+          compactLine += temp;
+        }
+        compactLine.Add_Char('\t');
+        {
+          NCOM::CPropVariant prop;
+          RINOK(archive->GetProperty(i, kpidCRC, &prop));
+          if (prop.vt != VT_EMPTY)
+          {
+            char s[64];
+            ConvertPropertyToShortString2(s, prop, kpidCRC);
+            compactLine += s;
+          }
+        }
+        compactLine.Add_Char('\t');
+
+        NCOM::CPropVariant blockProp;
+        RINOK(archive->GetProperty(i, kpidBlock, &blockProp));
+        const bool hasBlock = (blockProp.vt == VT_UI4);
+        if (!hasBlock || !cachedBlockValid || blockProp.ulVal != cachedBlock)
+        {
+          NCOM::CPropVariant encProp;
+          RINOK(archive->GetProperty(i, kpidEncrypted, &encProp));
+          cachedEncrypted = (encProp.vt == VT_BOOL && encProp.boolVal != 0);
+
+          cachedMethod.Empty();
+          NCOM::CPropVariant methodProp;
+          RINOK(archive->GetProperty(i, kpidMethod, &methodProp));
+          if (methodProp.vt == VT_BSTR && methodProp.bstrVal)
+          {
+            UString u;
+            u.SetFromBstr(methodProp.bstrVal);
+            g_StdOut.Normalize_UString(u);
+            ConvertUnicodeToUTF8(u, cachedMethod);
+          }
+          else if (methodProp.vt != VT_EMPTY)
+          {
+            char s[64];
+            ConvertPropertyToShortString2(s, methodProp, kpidMethod);
+            cachedMethod = s;
+          }
+          if (hasBlock)
+          {
+            cachedBlock = blockProp.ulVal;
+            cachedBlockValid = true;
+          }
+          else
+            cachedBlockValid = false;
+        }
+        compactLine.Add_Char(cachedEncrypted ? '+' : '-');
+        compactLine.Add_Char('\t');
+        compactLine += cachedMethod;
+        compactLine.Add_Char('\t');
+        g_StdOut.Convert_UString_Path_to_AString_Normalize_inPlace(fp.FilePath, fp.TempAString);
+        compactLine += fp.TempAString;
+        compactLine.Add_Char('\n');
+        fwrite(compactLine.Ptr(), 1, compactLine.Len(), outFile);
+        continue;
+      }
+
       RINOK(fp.PrintItemInfo(i, st))
     }
 

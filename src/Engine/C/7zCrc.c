@@ -63,7 +63,51 @@ static UInt32 Z7_FASTCALL Z7_CRC_UPDATE_T1_FUNC_NAME(UInt32 v, const void *data,
   #define FUNC_NAME_LE_2(s)   CrcUpdateT ## s
   #define FUNC_NAME_LE_1(s)   FUNC_NAME_LE_2(s)
   #define FUNC_NAME_LE        FUNC_NAME_LE_1(Z7_CRC_NUM_TABLES_USE)
-  UInt32 Z7_FASTCALL FUNC_NAME_LE (UInt32 v, const void *data, size_t size, const UInt32 *table);
+  UInt32 Z7_FASTCALL FUNC_NAME_LE (UInt32 v, const void *data, size_t size, const UInt32 *table)
+  {
+    const Byte *p = (const Byte *)data;
+    const Byte *lim = p + size;
+#if Z7_CRC_NUM_TABLES_USE == 12
+    if (size >= 12)
+    {
+      const Byte *lim12 = lim - 12;
+      do
+      {
+        const UInt32 c = v ^ ((UInt32)p[0] | ((UInt32)p[1] << 8) | ((UInt32)p[2] << 16) | ((UInt32)p[3] << 24));
+        v = table[11 * 256 + (c & 0xFF)]
+          ^ table[10 * 256 + ((c >> 8) & 0xFF)]
+          ^ table[ 9 * 256 + ((c >> 16) & 0xFF)]
+          ^ table[ 8 * 256 + ((c >> 24) & 0xFF)]
+          ^ table[ 7 * 256 + p[4]]
+          ^ table[ 6 * 256 + p[5]]
+          ^ table[ 5 * 256 + p[6]]
+          ^ table[ 4 * 256 + p[7]]
+          ^ table[ 3 * 256 + p[8]]
+          ^ table[ 2 * 256 + p[9]]
+          ^ table[ 1 * 256 + p[10]]
+          ^ table[ 0 * 256 + p[11]];
+        p += 12;
+      }
+      while (p <= lim12);
+    }
+#elif Z7_CRC_NUM_TABLES_USE >= 4
+    while ((size_t)(lim - p) >= Z7_CRC_NUM_TABLES_USE)
+    {
+      UInt32 c = v ^ ((UInt32)p[0] | ((UInt32)p[1] << 8) | ((UInt32)p[2] << 16) | ((UInt32)p[3] << 24));
+      UInt32 r = table[((Z7_CRC_NUM_TABLES_USE - 1) << 8) + (c & 0xFF)];
+      unsigned k;
+      for (k = 1; k < 4; k++)
+        r ^= table[((Z7_CRC_NUM_TABLES_USE - 1 - k) << 8) + ((c >> (8 * k)) & 0xFF)];
+      for (k = 4; k < Z7_CRC_NUM_TABLES_USE; k++)
+        r ^= table[((Z7_CRC_NUM_TABLES_USE - 1 - k) << 8) + p[k]];
+      v = r;
+      p += Z7_CRC_NUM_TABLES_USE;
+    }
+#endif
+    while (p != lim)
+      v = table[(v ^ *p++) & 0xFF] ^ (v >> 8);
+    return v;
+  }
 #endif
 #ifndef MY_CPU_LE
   #define FUNC_NAME_BE_2(s)   CrcUpdateT1_BeT ## s

@@ -286,12 +286,7 @@ public static class Dialogs
             {
                 if (o.Items == null && Archive.IsCompressedTar(o.ArchivePath))
                     return -1; // the names are known only after decompression
-                var l = await Archive.ListAsync(o.ArchivePath, o.Password, o.Type);
-                var prefix = o.BaseFolder.Length > 0 ? o.BaseFolder + "\\"
-                    : o.RemoveDuplicateRoot && l.SingleRoot() is { } r && r.Equals(Path.GetFileName(o.Destination), StringComparison.OrdinalIgnoreCase) ? r + "\\" : "";
-                return l.Entries.Count(e => !e.IsDir
-                    && (o.Items == null || o.Items.Any(i => e.Path == i || e.Path.StartsWith(i + "\\", StringComparison.Ordinal)))
-                    && File.Exists(Path.Combine(o.Destination, e.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? e.Path[prefix.Length..] : e.Path)));
+                return await Operations.CountExistingAsync(o.ArchivePath, o.Password, o.Type, o.Destination, o.Items, o.BaseFolder, o.RemoveDuplicateRoot);
             });
         o.Overwrite = OverwriteMode.Skip;
         if (count == 0)

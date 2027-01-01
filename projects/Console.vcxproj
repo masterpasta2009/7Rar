@@ -14,9 +14,6 @@
   </PropertyGroup>
   <Import Project="Common.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ImportGroup Label="ExtensionSettings">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
-  </ImportGroup>
   <PropertyGroup>
     <TargetName>7z</TargetName>
     <TargetExt>.exe</TargetExt>
@@ -115,11 +112,7 @@
     <ClCompile Include="..\src\Engine\C\7zCrc.c" />
     <ClCompile Include="..\src\Engine\C\Sha256.c" />
     <ClCompile Include="..\src\Engine\C\DllSecur.c" />
-  </ItemGroup>
-  <ItemGroup>
-    <MASM Include="..\src\Engine\Asm\x86\7zCrcOpt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\Sha256Opt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\Sort.asm" />
+    <ClCompile Include="..\src\Engine\C\Sort.c" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\src\Engine\CPP\7zip\UI\Console\resource.rc" />
@@ -256,7 +249,4 @@
     <ClInclude Include="..\src\Engine\CPP\Windows\WinDefs.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <ImportGroup Label="ExtensionTargets">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
-  </ImportGroup>
 </Project>

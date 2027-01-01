@@ -40,7 +40,7 @@ public static class Backups
                 Profile = profile,
                 Password = password,
             });
-            DeleteOld(plan);
+            DeleteOld(plan, job);
             SetResult(plan, job.HasLog ? "Done, with warnings" : "Done");
         }
         catch (Exception e)
@@ -61,19 +61,30 @@ public static class Backups
     }
 
     /// <summary>One copy can have some files (volumes). They have the same time in the name.</summary>
-    static void DeleteOld(BackupPlan plan)
+    static void DeleteOld(BackupPlan plan, Job job)
     {
         if (plan.Keep <= 0)
             return;
+        string[] files;
+        try { files = Directory.GetFiles(plan.Destination); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            job.AddLog("Old backups were not deleted: " + e.Message);
+            return;
+        }
         var regex = new Regex("^" + Regex.Escape(SafeName(plan.Name)) + @" (\d{4}-\d\d-\d\d \d\d-\d\d-\d\d)\.(7z|zip|exe|tar(\.\w+)?)(\.\d{3,}|\.rev\d+)?$");
-        foreach (var copy in Directory.GetFiles(plan.Destination)
+        foreach (var copy in files
             .Select(f => (File: f, Match: regex.Match(Path.GetFileName(f))))
             .Where(x => x.Match.Success)
             .GroupBy(x => x.Match.Groups[1].Value)
             .OrderByDescending(g => g.Key, StringComparer.Ordinal)
             .Skip(plan.Keep))
             foreach (var (file, _) in copy)
-                File.Delete(file);
+                try { File.Delete(file); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    job.AddLog("Old backup was not deleted: " + Path.GetFileName(file) + " (" + e.Message + ")");
+                }
     }
 
     static string TaskName(BackupPlan plan) => $@"\{TaskFolder}\{plan.Id}";

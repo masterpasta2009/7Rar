@@ -19,14 +19,16 @@ public sealed partial class BrowserView : UserControl
     sealed record OpenedFile(OpenedArchive Archive, Item Item, string File, string TempFolder) { public DateTime Time; public long Size; }
 
     const int MaxHistory = 20;
+    const int FillThreshold = 4000;
     readonly List<Location> _history = [];
     readonly List<OpenedFile> _opened = [];
     readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _timer;
     FileSystemWatcher? _watcher;
-    int _index = -1, _sort;
-    bool _descending, _dragging, _checking, _suspended;
+    int _index = -1, _sort, _fillVersion;
+    bool _descending, _dragging, _checking, _suspended, _filling, _suppressSearch;
     OpenedArchive? _shown;
     CancellationTokenSource _loading = new();
+    CancellationTokenSource _fillCancel = new();
     List<Item> _items = [];
 
     public event Action<string>? TitleChanged;
@@ -51,11 +53,14 @@ public sealed partial class BrowserView : UserControl
     public void SuspendView()
     {
         _suspended = true;
+        CancelFill();
         if (_watcher != null)
             _watcher.EnableRaisingEvents = false;
         List.ItemsSource = null;
         Tree.RootNodes.Clear();
         _shown = null;
+        if (Loc?.Archive != null)
+            _items = [];
     }
 
     public void ResumeView()
@@ -66,7 +71,37 @@ public sealed partial class BrowserView : UserControl
         if (_watcher != null)
             _watcher.EnableRaisingEvents = true;
         UpdateArchive(loc);
-        Fill(false);
+        if (loc.Archive != null)
+        {
+            _items = loc.Archive.GetFolder(loc.Path);
+            Fill(false);
+        }
+        else
+        {
+            // show the cached items at once, and reload them in background to catch changes made while hidden
+            Fill(false);
+            _ = RefreshResumedAsync(loc);
+        }
+    }
+
+    async Task RefreshResumedAsync(Location loc)
+    {
+        try
+        {
+            var items = await Task.Run(() => ReadFolder(loc.Path));
+            if (!_suspended && ReferenceEquals(Loc, loc))
+            {
+                _items = items;
+                await FillAsync(true);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    void CancelFill()
+    {
+        _fillCancel.Cancel();
+        _fillCancel = new();
     }
 
     /// <summary>The folder on disk for new files.</summary>
@@ -91,6 +126,8 @@ public sealed partial class BrowserView : UserControl
     public void Close()
     {
         _loading.Cancel();
+        CancelFill();
+        _timer.Stop();
         _watcher?.Dispose();
         _watcher = null;
         _suspended = true;
@@ -115,7 +152,8 @@ public sealed partial class BrowserView : UserControl
         Message.IsOpen = false;
         try { await work(token); }
         catch (OperationCanceledException) { }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or EngineException or System.ComponentModel.Win32Exception)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or EngineException or System.ComponentModel.Win32Exception
+            or ArgumentException or NotSupportedException)
         {
             if (!token.IsCancellationRequested)
                 ShowMessage(e.Message);
@@ -179,26 +217,54 @@ public sealed partial class BrowserView : UserControl
 
     async Task<OpenedArchive?> OpenArchiveAsync(string file, string display, string type, CancellationToken token)
     {
-        ArchiveListing l;
-        var headers = false;
-        try { l = await Task.Run(() => Archive.ListAsync(file, null, type, token), token); }
+        var openType = type.Length > 0 ? type : null;
+        if (Archive.IsCompressedTar(file) && type.Length == 0)
+        {
+            ArchiveListing l;
+            var headers = false;
+            try { l = await Task.Run(() => Archive.ListAsync(file, null, type, token), token); }
+            catch (EngineException e) when (e.Result.Asked || e.Result.WrongPassword)
+            {
+                var (ok, password) = await Dialogs.GetPasswordAsync(XamlRoot, file);
+                if (!ok)
+                    return null;
+                headers = true;
+                l = await Task.Run(() => Archive.ListAsync(file, password, type, token), token);
+            }
+            // name.tar.gz : the user needs the files from the .tar
+            if (l.Entries.Count == 1)
+            {
+                var temp = TempFolders.Create();
+                await Task.Run(() => Engine.CheckAsync(["x", "-y", "-sccUTF-8", "-bd", "-snz1", "-spd", "-o" + temp, "--", file], l.Password, token), token);
+                if (Directory.GetFiles(temp) is [var tar])
+                {
+                    var inner = new OpenedArchive(display, false, null);
+                    inner.SetListing(await Task.Run(() => Archive.ListCompactAsync(tar, null, "tar", token, inner.AddEntry, inner.SetCapacity), token));
+                    return inner;
+                }
+            }
+            return new OpenedArchive(l, display) { HeadersEncrypted = headers, OpenType = openType };
+        }
+        var archive = new OpenedArchive(display, false, openType);
+        try { archive.SetListing(await Task.Run(() => Archive.ListCompactAsync(file, null, type, token, archive.AddEntry, archive.SetCapacity), token)); }
         catch (EngineException e) when (e.Result.Asked || e.Result.WrongPassword)
         {
             var (ok, password) = await Dialogs.GetPasswordAsync(XamlRoot, file);
             if (!ok)
                 return null;
-            headers = true;
-            l = await Task.Run(() => Archive.ListAsync(file, password, type, token), token);
+            archive = new OpenedArchive(display, true, openType);
+            archive.SetListing(await Task.Run(() => Archive.ListCompactAsync(file, password, type, token, archive.AddEntry, archive.SetCapacity), token));
         }
-        // name.tar.gz : the user needs the files from the .tar
-        if (Archive.IsCompressedTar(file) && l.Entries.Count == 1 && type.Length == 0)
-        {
-            var temp = TempFolders.Create();
-            await Task.Run(() => Engine.CheckAsync(["x", "-y", "-sccUTF-8", "-bd", "-snz1", "-spd", "-o" + temp, "--", file], l.Password, token), token);
-            if (Directory.GetFiles(temp) is [var tar])
-                return new OpenedArchive(await Task.Run(() => Archive.ListAsync(tar, null, "tar", token), token), display);
-        }
-        return new OpenedArchive(l, display) { HeadersEncrypted = headers, OpenType = type.Length > 0 ? type : null };
+        return archive;
+    }
+
+    void ClearSearch()
+    {
+        if (SearchBox.Text.Length == 0)
+            return;
+        _suppressSearch = true;
+        SearchBox.Text = "";
+        _suppressSearch = false;
     }
 
     async Task GoAsync(Location to, bool keepMessage = false)
@@ -207,7 +273,7 @@ public sealed partial class BrowserView : UserControl
         _history.Add(to);
         _index++;
         TrimHistory();
-        SearchBox.Text = "";
+        ClearSearch();
         await ShowAsync(false, keepMessage);
     }
 
@@ -228,7 +294,7 @@ public sealed partial class BrowserView : UserControl
         if (_index + delta < 0 || _index + delta >= _history.Count)
             return;
         _index += delta;
-        SearchBox.Text = "";
+        ClearSearch();
         await ShowAsync(false);
     }
 
@@ -238,7 +304,8 @@ public sealed partial class BrowserView : UserControl
             return;
         if (!keepMessage)
             Message.IsOpen = false;
-        AddressBox.Text = loc.Display;
+        if (AddressBox.FocusState == FocusState.Unfocused)
+            AddressBox.Text = loc.Display;
         BackButton.IsEnabled = _index > 0;
         ForwardButton.IsEnabled = _index < _history.Count - 1;
         UpButton.IsEnabled = loc.Archive != null || loc.Path.Length > 0;
@@ -260,7 +327,7 @@ public sealed partial class BrowserView : UserControl
             return;
         if (loc.Archive?.Listing.Warnings is { Count: > 0 } w && !keepSelection)
             ShowMessage("There are errors in this archive. \"Repair\" can help.\n" + string.Join('\n', w.Take(5)), InfoBarSeverity.Warning);
-        Fill(keepSelection);
+        await FillAsync(keepSelection);
     }
 
     // ---- archive: summary and tree of folders
@@ -307,9 +374,13 @@ public sealed partial class BrowserView : UserControl
 
     async Task AddRecordInfoAsync(OpenedArchive a)
     {
-        var percent = await Task.Run(() => Operations.RecordPercentAsync(a.Listing.ArchivePath));
-        if (_shown == a && percent > 0)
-            ShowSummary(a, percent);
+        try
+        {
+            var percent = await Task.Run(() => Operations.RecordPercentAsync(a.Listing.ArchivePath));
+            if (_shown == a && percent > 0)
+                ShowSummary(a, percent);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or EngineException or System.ComponentModel.Win32Exception) { }
     }
 
     void ShowSummary(OpenedArchive a, int recovery)
@@ -336,10 +407,11 @@ public sealed partial class BrowserView : UserControl
     {
         if (_shown is not { } a || node.Children.Count > 0)
             return;
-        var folders = a.GetFolder(((FolderNode)node.Content).Path).Where(i => i.IsDir).ToList();
-        folders.Sort((x, y) => Ui.StrCmpLogicalW(x.Name, y.Name));
+        var folders = a.GetSubfolders(((FolderNode)node.Content).Path);
+        var fastSort = folders.Count > 20000;
+        folders.Sort((x, y) => fastSort ? Ui.StrCmpLogical(x.Name, y.Name) : Ui.StrCmpLogicalW(x.Name, y.Name));
         foreach (var f in folders)
-            node.Children.Add(new TreeViewNode { Content = new FolderNode(f.Name, f.Path), HasUnrealizedChildren = a.GetFolder(f.Path).Any(i => i.IsDir) });
+            node.Children.Add(new TreeViewNode { Content = new FolderNode(f.Name, f.Path), HasUnrealizedChildren = a.HasSubfolders(f.Path) });
         node.HasUnrealizedChildren = false;
     }
 
@@ -348,7 +420,7 @@ public sealed partial class BrowserView : UserControl
     async void Tree_Invoked(TreeView sender, TreeViewItemInvokedEventArgs e)
     {
         if (e.InvokedItem is TreeViewNode { Content: FolderNode f } && Loc is { Archive: { } a } l && f.Path != l.Path)
-            await GoAsync(new(f.Path, a));
+            await RunAsync(_ => GoAsync(new(f.Path, a)));
     }
 
     static List<Item> ReadFolder(string path)
@@ -389,22 +461,97 @@ public sealed partial class BrowserView : UserControl
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { } // some network folders: F5 still works
     }
 
-    void Fill(bool keepSelection)
+    void Fill(bool keepSelection) => _ = FillAsync(keepSelection);
+
+    Task FillAsync(bool keepSelection)
     {
         if (Loc is not { } loc)
-            return;
-        var selected = keepSelection ? Selected.Select(i => i.Path).ToHashSet() : [];
+            return Task.CompletedTask;
+        var selected = keepSelection ? Selected.Select(i => i.Path).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
         var search = SearchBox.Text.Trim();
-        IEnumerable<Item> items = search.Length == 0 ? _items
-            : (loc.Archive != null ? loc.Archive.AllItems(loc.Path) : _items).Where(i =>
-                search.Contains('*') || search.Contains('?') ? Archive.MatchesMask(search, i.Name) : i.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase));
-        if (loc.Archive == null && FilterButton.IsChecked == true)
-            items = items.Where(i => i.IsDir || Archive.HasArchiveExtension(i.Name));
+        var filterArchives = loc.Archive == null && FilterButton.IsChecked == true;
+        var archive = loc.Archive;
+        var folder = loc.Path;
+        var source = _items;
+        var sort = _sort;
+        var descending = _descending;
+        var version = ++_fillVersion;
+        CancelFill();
+        var token = _fillCancel.Token;
+        var estimate = search.Length > 0 && archive != null ? archive.FileCount : source.Count;
+        if (estimate <= FillThreshold)
+        {
+            List<Item>? list;
+            try { list = Build(source, archive, folder, search, filterArchives, sort, descending, token); }
+            catch (OperationCanceledException) { return Task.CompletedTask; }
+            Apply(version, loc, list!, selected, search);
+            return Task.CompletedTask;
+        }
+        return FillInBackgroundAsync(version, loc, source, archive, folder, search, filterArchives, sort, descending, selected, token);
+    }
+
+    async Task FillInBackgroundAsync(int version, Location loc, List<Item> source, OpenedArchive? archive, string folder,
+        string search, bool filterArchives, int sort, bool descending, HashSet<string> selected, CancellationToken token)
+    {
+        List<Item>? list;
+        try { list = await Task.Run(() => Build(source, archive, folder, search, filterArchives, sort, descending, token), token); }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) { App.Report(e); return; }
+        if (!token.IsCancellationRequested)
+            Apply(version, loc, list!, selected, search);
+    }
+
+    void Apply(int version, Location loc, List<Item> list, HashSet<string> selected, string search)
+    {
+        if (version != _fillVersion || _suspended || !ReferenceEquals(loc, Loc))
+            return;
+        _filling = true;
+        try
+        {
+            List.ItemsSource = list;
+            if (selected.Count > 0)
+                foreach (var i in list)
+                    if (selected.Contains(i.Path))
+                        List.SelectedItems.Add(i);
+        }
+        finally { _filling = false; }
+        EmptyText.Text = list.Count > 0 ? "" : search.Length > 0 ? "Nothing was found" : loc.Archive != null ? "This folder is empty" : "This folder is empty. Drop files here to compress them.";
+        UpdateButtons();
+    }
+
+    static List<Item> Build(List<Item> source, OpenedArchive? archive, string folder, string search, bool filterArchives,
+        int sort, bool descending, CancellationToken token)
+    {
+        var wildcard = search.Contains('*') || search.Contains('?');
+        var masks = wildcard ? Archive.SplitMasks(search) : null;
+        bool Match(string name) => wildcard
+            ? Archive.MatchesAnyMask(masks!, name)
+            : name.Contains(search, StringComparison.CurrentCultureIgnoreCase);
+        List<Item> list;
+        if (search.Length > 0 && archive != null)
+            list = archive.Search(folder, search, token);
+        else
+        {
+            list = new List<Item>(source.Count);
+            for (var i = 0; i < source.Count; i++)
+            {
+                if ((i & 4095) == 0)
+                    token.ThrowIfCancellationRequested();
+                var item = source[i];
+                if (search.Length > 0 && !Match(item.Name))
+                    continue;
+                if (filterArchives && !item.IsDir && !Archive.HasArchiveExtension(item.Name))
+                    continue;
+                list.Add(item);
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        var fastSort = list.Count > 20000;
         int Compare(Item a, Item b)
         {
             if (a.IsDir != b.IsDir)
                 return a.IsDir ? -1 : 1;
-            var c = _sort switch
+            var c = sort switch
             {
                 1 => (a.Size ?? -1).CompareTo(b.Size ?? -1),
                 2 => (a.Packed ?? -1).CompareTo(b.Packed ?? -1),
@@ -415,17 +562,11 @@ public sealed partial class BrowserView : UserControl
                 _ => 0,
             };
             if (c == 0)
-                c = Ui.StrCmpLogicalW(a.Name, b.Name);
-            return _descending ? -c : c;
+                c = fastSort ? Ui.StrCmpLogical(a.Name, b.Name) : Ui.StrCmpLogicalW(a.Name, b.Name);
+            return descending ? -c : c;
         }
-        var list = items.ToList();
         list.Sort(Compare);
-        List.ItemsSource = list;
-        if (selected.Count > 0)
-            foreach (var i in list.Where(i => selected.Contains(i.Path)))
-                List.SelectedItems.Add(i);
-        EmptyText.Text = list.Count > 0 ? "" : search.Length > 0 ? "Nothing was found" : loc.Archive != null ? "This folder is empty" : "This folder is empty. Drop files here to compress them.";
-        UpdateButtons();
+        return list;
     }
 
     void UpdateButtons()
@@ -481,17 +622,21 @@ public sealed partial class BrowserView : UserControl
         Fill(true);
     }
 
-    async void Back_Click(object sender, RoutedEventArgs e) => await MoveHistoryAsync(-1);
-    async void Forward_Click(object sender, RoutedEventArgs e) => await MoveHistoryAsync(1);
-    async void Up_Click(object sender, RoutedEventArgs e) => await UpAsync();
-    async void Back_Key(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; await MoveHistoryAsync(-1); }
-    async void Forward_Key(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; await MoveHistoryAsync(1); }
-    async void Up_Key(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; await UpAsync(); }
+    async void Back_Click(object sender, RoutedEventArgs e) => await RunAsync(_ => MoveHistoryAsync(-1));
+    async void Forward_Click(object sender, RoutedEventArgs e) => await RunAsync(_ => MoveHistoryAsync(1));
+    async void Up_Click(object sender, RoutedEventArgs e) => await RunAsync(_ => UpAsync());
+    async void Back_Key(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; await RunAsync(_ => MoveHistoryAsync(-1)); }
+    async void Forward_Key(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; await RunAsync(_ => MoveHistoryAsync(1)); }
+    async void Up_Key(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; await RunAsync(_ => UpAsync()); }
     void Refresh_Click(object sender, RoutedEventArgs e) => Refresh();
     void Refresh_Key(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; Refresh(); }
     void Address_Key(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; AddressBox.Focus(FocusState.Keyboard); AddressBox.SelectAll(); }
     void Search_Key(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; SearchBox.Focus(FocusState.Keyboard); }
-    void Search_Changed(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs e) => Fill(false);
+    void Search_Changed(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs e)
+    {
+        if (!_suppressSearch)
+            Fill(false);
+    }
     void Address_LostFocus(object sender, RoutedEventArgs e) => AddressBox.Text = Loc?.Display ?? "";
 
     void Address_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -538,7 +683,12 @@ public sealed partial class BrowserView : UserControl
                     throw new FileNotFoundException("Cannot find " + file);
                 // the password of opened archive is known already
                 OpenedArchive next;
-                try { next = new(await Task.Run(() => Archive.ListAsync(file, a.Listing.Password, a.OpenType, token), token), file) { HeadersEncrypted = a.HeadersEncrypted, OpenType = a.OpenType }; }
+                var builder = new OpenedArchive(file, a.HeadersEncrypted, a.OpenType);
+                try
+                {
+                    builder.SetListing(await Task.Run(() => Archive.ListCompactAsync(file, a.Listing.Password, a.OpenType, token, builder.AddEntry, builder.SetCapacity), token));
+                    next = builder;
+                }
                 catch (EngineException e) when (e.Result.Asked || e.Result.WrongPassword)
                 {
                     if (await OpenArchiveAsync(file, file, a.OpenType ?? "", token) is not { } x)
@@ -560,7 +710,11 @@ public sealed partial class BrowserView : UserControl
 
     // ---- items
 
-    void List_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateButtons();
+    void List_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_filling)
+            UpdateButtons();
+    }
 
     async void List_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
@@ -578,7 +732,7 @@ public sealed partial class BrowserView : UserControl
                 break;
             case VirtualKey.Back:
                 e.Handled = true;
-                await UpAsync();
+                await RunAsync(_ => UpAsync());
                 break;
             case VirtualKey.F2 when RenameButton.IsEnabled:
                 e.Handled = true;
@@ -777,7 +931,7 @@ public sealed partial class BrowserView : UserControl
             return;
         var parent = Path.GetDirectoryName(i.Path) ?? "";
         var name = await Dialogs.InputAsync(Root, "Rename", "New name", i.Name, s => Dialogs.CheckFileName(s)
-            ?? (!s.Equals(i.Name, StringComparison.OrdinalIgnoreCase) && (loc.Archive?.GetFolder(parent).Any(x => x.Name.Equals(s, StringComparison.OrdinalIgnoreCase)) ?? Path.Exists(Path.Combine(parent, s)))
+            ?? (!s.Equals(i.Name, StringComparison.OrdinalIgnoreCase) && (loc.Archive?.ContainsName(parent, s) ?? Path.Exists(Path.Combine(parent, s)))
                 ? "This name is already used." : null));
         if (name == null || name == i.Name)
             return;
@@ -814,7 +968,18 @@ public sealed partial class BrowserView : UserControl
             await RefreshAfterAsync(App.Queue.Add("Delete from " + Path.GetFileName(a.DisplayPath), j => Operations.DeleteItemsAsync(j, a.Listing.ArchivePath, [.. sel.Select(i => i.Path)], password)));
     }
 
-    async void Protect_Click(object sender, RoutedEventArgs e) => await Commands.ProtectAsync(Root, CurrentArchives()[0]);
+    async void Protect_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentArchives() is not [var archive])
+            return;
+        if (await Commands.ProtectAsync(Root, archive) is not { } job)
+            return;
+        await job.Finished;
+        if (job.State == JobState.Done)
+            await RefreshAsync();
+        else if (job.State == JobState.Failed)
+            ShowMessage(job.Log);
+    }
     void Repair_Click(object sender, RoutedEventArgs e) => Commands.Repair(CurrentArchives());
 
     async void Hash_Click(object sender, RoutedEventArgs e)

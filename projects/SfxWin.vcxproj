@@ -14,16 +14,13 @@
   </PropertyGroup>
   <Import Project="Common.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ImportGroup Label="ExtensionSettings">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
-  </ImportGroup>
   <PropertyGroup>
     <TargetName>7z</TargetName>
     <TargetExt>.sfx</TargetExt>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <PreprocessorDefinitions>Z7_NO_REGISTRY;Z7_EXTRACT_ONLY;Z7_NO_READ_FROM_CODER;Z7_SFX;Z7_DARK_MODE;Z7_NO_LONG_PATH;Z7_NO_LARGE_PAGES;Z7_LZMA_DEC_OPT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>Z7_NO_REGISTRY;Z7_EXTRACT_ONLY;Z7_NO_READ_FROM_CODER;Z7_SFX;Z7_DARK_MODE;Z7_NO_LONG_PATH;Z7_NO_LARGE_PAGES;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -144,12 +141,6 @@
     <ClCompile Include="..\src\Engine\C\Aes.c" />
     <ClCompile Include="..\src\Engine\C\7zCrc.c" />
     <ClCompile Include="..\src\Engine\C\Sha256.c" />
-  </ItemGroup>
-  <ItemGroup>
-    <MASM Include="..\src\Engine\Asm\x86\AesOpt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\7zCrcOpt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\LzmaDecOpt.asm" />
-    <MASM Include="..\src\Engine\Asm\x86\Sha256Opt.asm" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\src\Engine\CPP\7zip\Bundles\SFXWin\resource.rc" />
@@ -352,7 +343,4 @@
     <ClInclude Include="..\src\Engine\CPP\Windows\Window.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <ImportGroup Label="ExtensionTargets">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
-  </ImportGroup>
 </Project>

@@ -661,7 +661,7 @@ static void HashThreadFunc(CMatchFinderMt * const mt)
 #define CYC_TO_POS_OFFSET 0
 // #define CYC_TO_POS_OFFSET 1 // for debug
 
-#define MFMT_GM_INLINE
+/* #define MFMT_GM_INLINE */
 
 #ifdef MFMT_GM_INLINE
 
@@ -787,7 +787,7 @@ static void BtGetMatches(CMatchFinderMt *p, UInt32 *d)
       while (curPos < limit && size-- != 0)
       {
         UInt32 *startDistances = d + curPos;
-        UInt32 num = (UInt32)(GetMatchesSpec1(lenLimit, pos - p->hashBuf[p->hashBufPos++],
+        UInt32 num = (UInt32)(GetMatchesSpec1_MT(lenLimit, pos - p->hashBuf[p->hashBufPos++],
             pos, p->buffer, p->son, cyclicBufferPos, p->cyclicBufferSize, p->cutValue,
             startDistances + 1, p->numHashBytes - 1) - startDistances);
         *startDistances = num - 1;

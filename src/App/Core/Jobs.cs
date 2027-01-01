@@ -20,7 +20,11 @@ public sealed class Job(string title, Func<Job, Task> work) : INotifyPropertyCha
     readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     TaskCompletionSource? _resume;
     Process? _process;
+    string? _logText;
+    long _lastReport;
     int _stage, _numStages = 1, _percent;
+
+    static readonly PropertyChangedEventArgs s_changed = new(null);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -35,7 +39,7 @@ public sealed class Job(string title, Func<Job, Task> work) : INotifyPropertyCha
     /// <summary>The main result, for example the path of created archive.</summary>
     public string? Output { get; set; }
 
-    public string Log { get { lock (_lock) return string.Join(Environment.NewLine, _log); } }
+    public string Log { get { lock (_lock) return _logText ??= string.Join(Environment.NewLine, _log); } }
     public bool HasLog { get { lock (_lock) return _log.Count > 0; } }
     public bool IsActive => State is JobState.Waiting or JobState.Running or JobState.Paused;
     public bool CanPause => State is JobState.Running or JobState.Paused;
@@ -58,7 +62,7 @@ public sealed class Job(string title, Func<Job, Task> work) : INotifyPropertyCha
         return t.TotalSeconds < 1 ? "" : t.TotalHours >= 1 ? $", {t:h\\:mm\\:ss} left" : $", {t:m\\:ss} left";
     }
 
-    void Changed() => Dispatch(() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null)));
+    void Changed() => Dispatch(() => PropertyChanged?.Invoke(this, s_changed));
 
     public void SetStage(int stage, int count, string detail)
     {
@@ -74,6 +78,11 @@ public sealed class Job(string title, Func<Job, Task> work) : INotifyPropertyCha
         _percent = percent;
         if (file != null)
             Detail = file;
+        // the engine can report thousands of files per second, and every report redraws all its bindings
+        var now = Environment.TickCount64;
+        if (now - _lastReport < 50)
+            return;
+        _lastReport = now;
         Changed();
     }
 
@@ -81,6 +90,7 @@ public sealed class Job(string title, Func<Job, Task> work) : INotifyPropertyCha
     {
         lock (_lock)
         {
+            _logText = null;
             const int maxLines = 2000;
             if (_log.Count >= maxLines)
                 _log.RemoveRange(0, _log.Count - maxLines + 1);
@@ -236,9 +246,12 @@ public sealed class JobQueue
 
     async Task RunAsync(Job job)
     {
-        await job.ExecuteAsync();
-        lock (_lock)
-            _running--;
-        StartNext();
+        try { await job.ExecuteAsync(); }
+        finally
+        {
+            lock (_lock)
+                _running--;
+            StartNext();
+        }
     }
 }

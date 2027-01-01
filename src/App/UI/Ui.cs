@@ -158,6 +158,45 @@ public static partial class Ui
     [LibraryImport("shlwapi.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial int StrCmpLogicalW(string a, string b);
 
+    /// <summary>Natural order like StrCmpLogicalW, without the call overhead for very large folders.</summary>
+    public static int StrCmpLogical(string a, string b)
+    {
+        int i = 0, j = 0, la = a.Length, lb = b.Length;
+        while (i < la && j < lb)
+        {
+            var ca = a[i];
+            var cb = b[j];
+            var da = ca is >= '0' and <= '9';
+            var db = cb is >= '0' and <= '9';
+            if (da && db)
+            {
+                int sa = i, sb = j;
+                while (i < la && a[i] is >= '0' and <= '9') i++;
+                while (j < lb && b[j] is >= '0' and <= '9') j++;
+                int za = sa, zb = sb;
+                while (za < i - 1 && a[za] == '0') za++;
+                while (zb < j - 1 && b[zb] == '0') zb++;
+                int na = i - za, nb = j - zb;
+                if (na != nb)
+                    return na < nb ? -1 : 1;
+                var r = a.AsSpan(za, na).SequenceCompareTo(b.AsSpan(zb, nb));
+                if (r != 0)
+                    return r < 0 ? -1 : 1;
+                int digitsA = i - sa, digitsB = j - sb;
+                if (digitsA != digitsB)
+                    return digitsA > digitsB ? -1 : 1;
+                continue;
+            }
+            var ua = char.ToUpperInvariant(ca);
+            var ub = char.ToUpperInvariant(cb);
+            if (ua != ub)
+                return ua < ub ? -1 : 1;
+            i++;
+            j++;
+        }
+        return i < la ? 1 : j < lb ? -1 : 0;
+    }
+
     // ---- icons of file types
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
